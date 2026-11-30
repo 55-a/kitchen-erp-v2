@@ -6,7 +6,7 @@
    Поменять можно до ORDER_DEADLINE_HOUR (17:00 по Ташкенту) накануне.
    Не сказал — берём его обычное количество (среднее по последним обедам).
 2. Повар видит: «Готовить: сумма заявок + запас LUNCH_BUFFER_PCT %» и идёт по шагам:
-   🍽 что на обед → ✅ приготовил N порций → 🚚 отвёз (по клиентам) → 📦 сколько осталось.
+   🍽 что на обед → ✅ приготовил N порций → 🍽 сколько поели (по компаниям, люди едят у нас) → 📦 сколько осталось.
    Склад повар не ведёт: продукты списываются по рецептам сами, нехватка не блокирует.
 3. «↩ Отменить» откатывает последний шаг, если повар ошибся.
 
@@ -15,7 +15,7 @@
     GET  /api/cook/day                — экран «Сегодня»: люди, сколько готовить, блюда, шаг
     PUT  /api/cook/day/dishes         — что на обед (рецепты)
     POST /api/cook/day/cooked         — «Приготовил N порций» (партия по каждому блюду)
-    POST /api/cook/day/delivered      — «Отвёз»: одна поставка на клиента (выручка по его цене)
+    POST /api/cook/day/delivered      — «Сколько поели»: одна запись на компанию (выручка по его цене)
     POST /api/cook/day/leftover       — «Осталось N порций»
     POST /api/cook/day/undo           — отменить последний шаг
     POST /api/cook/shortage           — «🛒 Закончилось»: сообщение закупщику и владельцу
@@ -330,7 +330,7 @@ async def post_delivered(
     today = local_today()
     items = [i for i in body.items if i.portions > 0]
     if not items:
-        raise ServiceError(400, "quantity_required", "Укажите, сколько порций отвезли")
+        raise ServiceError(400, "quantity_required", "Укажите, сколько человек поели")
     batches = list((await session.execute(
         select(Batch).where(Batch.date == today).order_by(Batch.id).with_for_update())).scalars().all())
     if not batches:
@@ -404,7 +404,7 @@ async def post_undo(
     user: AuthUser = Depends(require_roles("cook")),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """Отменить последний шаг: «осталось» → «отвёз» → «приготовил» (продукты вернутся на склад)
+    """Отменить последний шаг: «осталось» → «сколько поели» → «приготовил» (продукты вернутся на склад)
     → «что на обед» (выбор блюд очищается). Защита от ошибок: назад можно дойти до самого начала."""
     today = local_today()
     batches = await _today_batches(session, today)
