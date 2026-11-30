@@ -462,6 +462,17 @@ async def post_shortage(
     items = [" ".join(i.split())[:80] for i in body.items if i.strip()]
     if not items:
         raise ServiceError(400, "quantity_required", "Выберите, что закончилось")
+    # Список «Повар просит купить» у закупщика: без повторов, пока просьба не закрыта
+    from api.models import ShoppingRequest
+
+    open_names = {n.lower() for n in (await session.execute(
+        select(ShoppingRequest.name).where(ShoppingRequest.done_at.is_(None)))).scalars()}
+    stock_ids = {n.lower(): i for i, n in (await session.execute(select(Stock.id, Stock.name))).all()}
+    for name in items:
+        if name.lower() not in open_names:
+            session.add(ShoppingRequest(name=name, product_id=stock_ids.get(name.lower()), requested_by=user.telegram_id))
+            open_names.add(name.lower())
+    await session.commit()
     settings = get_settings()
     users = (await session.execute(select(User))).scalars().all()
     targets = [u for u in users if u.telegram_id != user.telegram_id and (

@@ -25,7 +25,7 @@ class PurchaseIn(BaseModel):
     unit: str | None = Field(None, max_length=20)
     total_price: Decimal = Field(ge=0)
     payment_method: str = Field("cash", pattern="^(cash|card|transfer)$")
-    date: dt.date = Field(default_factory=dt.date.today)
+    date: dt.date | None = None
 
     @model_validator(mode="after")
     def _need_product(self):
@@ -44,6 +44,11 @@ async def post_purchase(
     Сервер сам проверяет, что товар есть на складе: если нет — 400 product_not_found.
     Фронтенд показывает успех ТОЛЬКО после ответа 201.
     """
+    from api.routers.cash import _check_date, close_requests
+    from api.routers.lunch import local_today
+
+    day = body.date or local_today()
+    _check_date(user, day)
     purchase, product = await add_purchase(
         session,
         product_id=body.product_id,
@@ -52,9 +57,10 @@ async def post_purchase(
         unit=body.unit,
         total_price=body.total_price,
         payment_method=body.payment_method,
-        date=body.date,
+        date=day,
         created_by=user.telegram_id,
     )
+    await close_requests(session, product)   # купил — просьба повара про этот продукт закрывается
     await session.commit()
     # updated_at выставляет сама БД (onupdate=now()), после commit поле «протухло» —
     # перечитываем товар асинхронно, иначе обращение к нему падает с MissingGreenlet (500)

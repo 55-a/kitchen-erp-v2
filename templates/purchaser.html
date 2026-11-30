@@ -10,127 +10,74 @@
 </head>
 <body>
   <!--
-    Экран закупщика. Исправленные баги из технического обзора:
-    1. Прогресс — через tg.MainButton.showProgress() (а не tg.showProgress()); кнопка блокируется
-       на время запроса и ВСЕГДА разблокируется в finally. Повторное нажатие игнорируется (флаг saving).
-    2. Товар проверяется на сервере: нет в справочнике → 400 product_not_found → сообщение
-       «Товар не найден в справочнике». Нераспознанная ИИ позиция не подставляется на другой товар:
-       пока товар не выбран вручную, её нельзя отметить к сохранению.
-    3. «Сохранено» показывается ТОЛЬКО после успешного ответа сервера (await, проверка response.ok).
-    4. Все запросы — по относительным путям /api/... (static/js/app.js).
+    Экран закупщика — максимально просто, как его тетрадка/Excel:
+      🛒 Купить: нажал продукт → «сколько купил» → «сколько заплатил за всё» → ✅ Записать.
+                 Сверху — что просит повар (из кнопки повара «Закончилось»), снизу — что записано сегодня (🗑 — ошибка).
+                 «🧾 Не продукт» — арава, стоянка, моющие, такси…
+      💵 Деньги: было на начало месяца + получил − продукты − не продукты = осталось на руках; все записи по датам.
+    Защита от ошибок: если цена за кг сильно отличается от обычной — переспрашиваем (лишний ноль и т.п.).
   -->
   <main class="app">
     <header class="topbar">
       <div>
-        <div class="hello">🛒 <span data-i18n="purchaser_title"></span></div>
-        <div class="subtitle" data-i18n="purchaser_subtitle"></div>
+        <div class="hello">🛒 <span data-i18n="pu_title"></span></div>
       </div>
       <div class="balance">
-        <div class="label" data-i18n="today_spent"></div>
-        <div class="value num" id="today-spent">—</div>
+        <div class="label" data-i18n="pu_on_hand"></div>
+        <div class="value num" id="on-hand">—</div>
       </div>
     </header>
 
     <div class="tabs">
-      <button type="button" data-tab="manual" data-i18n="tab_manual"></button>
-      <button type="button" data-tab="photo" data-i18n="tab_photo"></button>
-      <button type="button" data-tab="ai" data-i18n="tab_ai"></button>
+      <button type="button" data-tab="buy" data-i18n="tab_buy"></button>
+      <button type="button" data-tab="money" data-i18n="tab_money"></button>
     </div>
 
-    <!-- ===== ИИ-помощник: свободный чат ===== -->
-    <section data-panel="ai" hidden class="card chat-card">
-      <div class="chat-log" id="chat-log" aria-live="polite"></div>
-      <div class="chips" id="chat-suggestions"></div>
-      <form class="chat-input" id="chat-form" autocomplete="off">
-        <textarea id="chat-text" rows="1" maxlength="2000" data-i18n-placeholder="chat_placeholder"></textarea>
-        <button type="submit" class="send-btn" id="chat-send" aria-label="Send">➤</button>
-      </form>
-    </section>
+    <!-- ===================== 🛒 Купить ===================== -->
+    <section data-panel="buy" hidden>
+      <section class="card" id="req-card" hidden>
+        <div class="card-head" style="margin-bottom:4px"><h2 data-i18n="pu_requests"></h2></div>
+        <p class="small muted" style="margin:0 0 8px" data-i18n="pu_req_hint"></p>
+        <div id="requests" class="list"></div>
+      </section>
 
-    <!-- ===== Ручной ввод ===== -->
-    <section data-panel="manual" hidden>
-      <form class="card form" id="manual-form" novalidate>
-        <div class="field">
-          <label for="product" data-i18n="product"></label>
-          <select id="product"></select>
-          <div class="small muted" id="product-hint"></div>
-        </div>
+      <section class="card">
+        <div class="search"><input type="search" id="q" autocomplete="off" data-i18n-placeholder="pu_search"></div>
+        <div class="chips wrap" id="products" style="margin-top:10px"></div>
+        <button type="button" class="link-btn" id="new-product" style="margin-top:8px"></button>
+      </section>
+
+      <button type="button" class="btn lg secondary" id="not-food" data-i18n="pu_not_food"></button>
+
+      <section class="card" style="margin-top:12px">
+        <div class="card-head"><h2 data-i18n="pu_today"></h2><span class="badge" id="today-total"></span></div>
+        <div id="today" class="list"></div>
+      </section>
+
+      <!-- Склад: справочник и пересчёт (повар склад не ведёт) -->
+      <section class="card">
+        <div class="card-head" style="margin:0"><h2>📦 <span data-i18n="stock_title"></span></h2></div>
+        <p class="small muted" data-i18n="stock_hint"></p>
         <div class="row">
-          <div class="field">
-            <label for="quantity" data-i18n="quantity"></label>
-            <input id="quantity" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
-          </div>
-          <div class="field">
-            <label for="unit" data-i18n="unit"></label>
-            <select id="unit">
-              <option value="kg">kg</option><option value="g">g</option><option value="l">l</option>
-              <option value="ml">ml</option><option value="pcs">pcs</option>
-            </select>
-          </div>
+          <button type="button" class="btn secondary" id="stock-raw">🥕 <span data-i18n="qa_raw"></span></button>
+          <button type="button" class="btn secondary" id="stock-inv">📋 <span data-i18n="qa_inventory"></span></button>
         </div>
-        <div class="field">
-          <label for="price" data-i18n="price_per_unit"></label>
-          <input id="price" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
-        </div>
-        <div class="row">
-          <div class="field">
-            <label for="payment" data-i18n="payment_method"></label>
-            <select id="payment">
-              <option value="cash" data-i18n="cash"></option>
-              <option value="card" data-i18n="card"></option>
-              <option value="transfer" data-i18n="transfer"></option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="date" data-i18n="date"></label>
-            <input id="date" type="date">
-          </div>
-        </div>
-        <!-- Итоговая сумма считается автоматически: количество × цена -->
-        <div class="total-big"><span class="label" data-i18n="purchase_total"></span><span class="value" id="manual-total">0</span></div>
-        <!-- Вне Telegram — своя кнопка; в Telegram используется MainButton (одна кнопка, без дубля) -->
-        <button class="btn lg" id="save-manual" type="submit" hidden>💾 <span data-i18n="save_purchase"></span></button>
-      </form>
+      </section>
     </section>
 
-    <!-- ===== Фото чека ===== -->
-    <section data-panel="photo" hidden class="section">
-      <button type="button" class="upload" id="upload">
-        <span class="u-icon">📸</span>
-        <span class="u-title" data-i18n="ai_scan"></span>
-        <span class="u-hint" data-i18n="upload_hint"></span>
-      </button>
-      <input id="ai-file" type="file" accept="image/*" hidden>
-
-      <div class="card" id="ai-card" hidden>
-        <div class="card-head"><h2 data-i18n="ai_items"></h2><span class="hint" data-i18n="choose_items"></span></div>
-        <div id="ai-items"></div>
-        <div class="total-big" style="margin-top:12px"><span class="label" data-i18n="selected_total"></span><span class="value" id="ai-total">0</span></div>
-        <button class="btn lg" id="save-receipt" type="button" hidden style="margin-top:12px">💾 <span id="save-receipt-label"></span></button>
+    <!-- ===================== 💵 Деньги ===================== -->
+    <section data-panel="money" hidden>
+      <div class="month-nav card">
+        <button type="button" class="st-btn" id="m-prev" aria-label="prev">‹</button>
+        <b id="m-title"></b>
+        <button type="button" class="st-btn" id="m-next" aria-label="next">›</button>
       </div>
-    </section>
-
-    <!-- ===== Что купить на неделю (по меню повара) ===== -->
-    <section class="card" id="shop-card" hidden>
-      <div class="card-head"><h2>📝 <span data-i18n="shopping_list"></span></h2><span class="badge warning" id="shop-total">—</span></div>
-      <p class="small muted" style="margin:0 0 8px" data-i18n="shopping_tap_hint"></p>
-      <div id="shop" class="list"></div>
-    </section>
-
-    <!-- ===== Склад: справочник и пересчёт (повар склад не ведёт) ===== -->
-    <section class="card">
-      <div class="card-head" style="margin:0"><h2>📦 <span data-i18n="stock_title"></span></h2></div>
-      <p class="small muted" data-i18n="stock_hint"></p>
-      <div class="row">
-        <button type="button" class="btn secondary" id="stock-raw">🥕 <span data-i18n="qa_raw"></span></button>
-        <button type="button" class="btn secondary" id="stock-inv">📋 <span data-i18n="qa_inventory"></span></button>
-      </div>
-    </section>
-
-    <!-- ===== Последние закупки ===== -->
-    <section class="card">
-      <div class="card-head"><h2 data-i18n="recent_purchases"></h2></div>
-      <div id="recent" class="list"></div>
+      <section class="card" id="money-sum"></section>
+      <button type="button" class="btn lg success" id="got-money" data-i18n="money_got"></button>
+      <section class="card" style="margin-top:12px">
+        <div class="card-head"><h2 data-i18n="money_list"></h2></div>
+        <div id="money-list" class="list"></div>
+      </section>
     </section>
   </main>
 
@@ -140,406 +87,332 @@
   <script>
     "use strict";
     App.init();
-    const { api, tg, fmtMoney, fmtQty, fmtDate, esc, toast, showError, errorText, confirm } = App;
+    const { api, fmtMoney, fmtQty, fmtDate, esc, toast, showError, confirm, modal } = App;
     const t = I18N.t;
     const $ = (id) => document.getElementById(id);
-    const UNITS = ["kg", "g", "l", "ml", "pcs"];
-    const insideTelegram = Boolean(tg && tg.initData);
-    const mb = insideTelegram ? tg.MainButton : null;
+    const EXP = ["carry", "parking", "cleaning", "tools", "taxi", "other"];
+    const EXP_ICON = { carry: "🛒", parking: "🅿️", cleaning: "🧴", tools: "🍳", taxi: "🚕", other: "✏️" };
 
     let stock = [];
-    let aiItems = [];
-    let saving = false;           // защита от двойного нажатия (и MainButton, и своей кнопки)
-    let activeTab = "manual";
+    let cash = null;          // ответ /api/cash за текущий месяц (для «Сегодня» и частоты покупок)
+    let money = null;         // ответ /api/cash за выбранный месяц во вкладке «Деньги»
+    let month = null;         // "2026-11"
+    let requests = [];
 
-    const num = (v) => { const n = parseFloat(String(v).replace(",", ".")); return Number.isFinite(n) ? n : NaN; };
-    const round2 = (n) => Math.round(n * 100) / 100;
+    const num = (v) => { const n = parseFloat(String(v).replace(/\s/g, "").replace(",", ".")); return Number.isFinite(n) ? n : NaN; };
+    const unitName = (u) => t("unit_" + u) === "unit_" + u ? u : t("unit_" + u);
+    const icon = (p) => (p && App.CATEGORY_ICONS[p.category]) || "🧺";
+    const shiftDay = (iso, d) => { const x = new Date(iso + "T12:00:00"); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); };
+    const monthTitle = (m) => {
+      const [y, mm] = m.split("-").map(Number);
+      const s = new Date(y, mm - 1, 15).toLocaleDateString(I18N.lang === "uz" ? "uz-UZ" : I18N.lang || "ru", { month: "long", year: "numeric" });
+      return (s.charAt(0).toUpperCase() + s.slice(1)).replace(/\s*г\.?$/, "");
+    };
 
-    // ---------- Справочник товаров и последние закупки ----------
+    // ---------------------------------------------------------------- загрузка
     async function loadStock() {
+      try { stock = await api("/api/stock"); drawProducts(); } catch (e) { showError(e); }
+    }
+    async function loadCash() {
       try {
-        stock = await api("/api/stock");
-        const prev = $("product").value;
-        $("product").innerHTML = `<option value="">${esc(t("choose_product"))}</option>` +
-          `<option value="__new">＋ ${esc(t("new_product"))}…</option>` +
-          stock.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
-        if (prev) $("product").value = prev;
-        updateProductHint();
-        if (aiItems.length) renderAiItems();
+        cash = await api("/api/cash");
+        $("on-hand").textContent = fmtMoney(cash.balance);
+        $("on-hand").classList.toggle("text-danger", cash.balance < 0);
+        drawToday();
+        drawProducts();
       } catch (e) { showError(e); }
     }
-
-    async function loadRecent() {
-      $("recent").innerHTML = App.skeletonHtml(3);
-      try {
-        const rows = await api("/api/purchase");
-        const today = App.today();
-        const spent = rows.filter((p) => p.date === today).reduce((a, p) => a + p.total_price, 0);
-        $("today-spent").textContent = fmtMoney(spent);
-        $("recent").innerHTML = rows.map((p) => `
-          <div class="list-item">
-            <div class="lead">🧺</div>
-            <div class="grow"><div class="title">${esc(p.product_name)}</div>
-              <div class="hint">${fmtDate(p.date)} · ${fmtQty(p.quantity)} ${esc(p.unit)} · ${esc(t(p.payment_method))}</div></div>
-            <div class="amount">${fmtMoney(p.total_price)}</div>
-          </div>`).join("") || App.emptyHtml("🧺", "nothing_found");
-      } catch (e) {
-        $("recent").innerHTML = `<div class="error-box">${esc(errorText(e))}</div>`;
-      }
-    }
-
-    // ---------- Ручной ввод: автоподсчёт суммы ----------
-    function manualTotal() {
-      const q = num($("quantity").value), p = num($("price").value);
-      return q > 0 && p >= 0 ? round2(q * p) : 0;
-    }
-    function updateManualTotal() { $("manual-total").textContent = fmtMoney(manualTotal()); }
-
-    function updateProductHint() {
-      const p = stock.find((x) => String(x.id) === $("product").value);
-      $("product-hint").textContent = p
-        ? `${t("in_stock")}: ${fmtQty(p.quantity)} ${p.unit} · ${t("last_price")}: ${fmtMoney(p.price_per_unit)} / ${p.unit}`
-        : "";
-    }
-
-    $("product").addEventListener("change", async () => {
-      // «＋ Новый товар…» — создаём товар в справочнике сырья и сразу выбираем его
-      if ($("product").value === "__new") {
-        $("product").value = "";
-        const created = await App.createProduct({ unit: $("unit").value });
-        if (!created) return;
-        await loadStock();
-        $("product").value = String(created.id);
-      }
-      const p = stock.find((x) => String(x.id) === $("product").value);
-      if (p) {
-        if (UNITS.includes(p.unit)) $("unit").value = p.unit;
-        if (!$("price").value && p.price_per_unit) $("price").value = p.price_per_unit; // подсказка: последняя цена
-      }
-      $("product").classList.remove("invalid");
-      updateProductHint();
-      updateManualTotal();
-    });
-    ["quantity", "price"].forEach((id) => $(id).addEventListener("input", () => { $(id).classList.remove("invalid"); updateManualTotal(); }));
-
-    function validateManual() {
-      const bad = [];
-      if (!$("product").value) bad.push(["product", "product_required"]);
-      if (!(num($("quantity").value) > 0)) bad.push(["quantity", "quantity_required"]);
-      if (!(num($("price").value) >= 0) || $("price").value === "") bad.push(["price", "price_required"]);
-      ["product", "quantity", "price"].forEach((id) => $(id).classList.toggle("invalid", bad.some(([b]) => b === id)));
-      if (bad.length) { toast(t(bad[0][1]), "error"); return false; }
-      return true;
-    }
-
-    /** Блокировка кнопок на время запроса. БАГ 1: прогресс именно через MainButton */
-    function lock() {
-      saving = true;
-      if (mb) { mb.showProgress(false); mb.disable(); }
-      $("save-manual").disabled = true; $("save-receipt").disabled = true;
-    }
-    function unlock() {
-      saving = false;
-      if (mb) { mb.hideProgress(); mb.enable(); }
-      $("save-manual").disabled = false; $("save-receipt").disabled = false;
-    }
-
-    async function saveManual() {
-      if (saving) return;                       // двойное нажатие — игнорируем
-      if (!validateManual()) return;
-      const product = stock.find((x) => String(x.id) === $("product").value);
-      const payload = {
-        product_id: Number($("product").value),
-        quantity: num($("quantity").value),
-        unit: $("unit").value,
-        total_price: manualTotal(),
-        payment_method: $("payment").value,
-        date: $("date").value || App.today(),
-      };
-      const ok = await confirm(t("confirm_purchase", {
-        product: esc(product ? product.name : ""), qty: fmtQty(payload.quantity), unit: esc(payload.unit), amount: fmtMoney(payload.total_price),
-      }), { icon: "🛒", okLabel: t("save") });
-      if (!ok || saving) return;
-
-      lock();
-      try {
-        // БАГ 3: ждём ответ сервера; «сохранено» — только если api() не бросил ошибку
-        const res = await api("/api/purchase", { json: payload });
-        toast(`${t("purchase_saved")} · ${res.product_name} +${fmtQty(res.quantity)} ${res.unit}`);
-        $("quantity").value = ""; $("price").value = "";
-        updateManualTotal();
-        await Promise.all([loadStock(), loadRecent(), loadShopping()]);
-      } catch (e) {
-        showError(e);                           // БАГ 2: 400 product_not_found → «Товар не найден в справочнике»
-      } finally {
-        unlock();                               // БАГ 1: кнопка разблокируется ВСЕГДА
-      }
-    }
-    $("manual-form").addEventListener("submit", (ev) => { ev.preventDefault(); saveManual(); });
-
-    // ---------- Фото чека: распознавание ----------
-    $("upload").addEventListener("click", () => $("ai-file").click());
-
-    $("ai-file").addEventListener("change", async () => {
-      const file = $("ai-file").files[0];
-      if (!file) return;
-      const up = $("upload");
-      up.disabled = true;
-      up.querySelector(".u-icon").innerHTML = `<span class="spinner" style="width:36px;height:36px"></span>`;
-      up.querySelector(".u-title").textContent = t("ai_processing");
-      try {
-        const form = new FormData();
-        form.append("file", file);
-        const res = await api("/api/parse-receipt", { form });
-        // Отмечаем только позиции, которые сервер сопоставил со справочником.
-        // Нераспознанные НЕ подставляются на другой товар (БАГ 2).
-        aiItems = res.items.map((i) => ({ ...i, product_id: i.product_id || null, checked: Boolean(i.product_id), state: "pending", error: "" }));
-        renderAiItems();
-        $("ai-card").hidden = false;
-        if (!aiItems.length) toast(t("nothing_found"), "warning");
-      } catch (e) {
-        showError(e); // 503 — ИИ недоступен, 429 — лимит, 502 — не удалось разобрать
-      } finally {
-        up.disabled = false;
-        up.querySelector(".u-icon").textContent = "📸";
-        up.querySelector(".u-title").textContent = t("ai_scan");
-        $("ai-file").value = "";               // можно выбрать тот же файл ещё раз
-      }
-    });
-
-    function selectedItems() { return aiItems.filter((i) => i.checked && i.product_id && i.state !== "added"); }
-
-    function renderAiItems() {
-      if (!aiItems.length) { $("ai-items").innerHTML = App.emptyHtml("🧾", "nothing_found"); updateReceiptFooter(); return; }
-      $("ai-items").innerHTML = aiItems.map((i, idx) => {
-        const done = i.state === "added";
-        const options = `<option value="">${esc(t("not_matched"))}</option>` +
-          (i.product_id ? "" : `<option value="__new">＋ ${esc(t("create_named", { name: i.name }))}</option>`) +
-          stock.map((p) => `<option value="${p.id}" ${p.id === i.product_id ? "selected" : ""}>${esc(p.name)}</option>`).join("");
-        return `
-          <div class="check-item ${i.checked && !done ? "selected" : ""} ${done ? "done" : ""}">
-            <label class="checkbox">
-              <input type="checkbox" data-check="${idx}" ${i.checked ? "checked" : ""} ${!i.product_id || done ? "disabled" : ""} aria-label="${esc(i.name)}">
-              <span class="box"></span>
-            </label>
-            <div style="min-width:0">
-              <div class="title">${esc(i.name)}</div>
-              <div class="meta">${fmtQty(i.quantity)} ${esc(i.unit)} · <b>${fmtMoney(i.total_price)}</b></div>
-              ${done ? `<span class="badge ok" style="margin-top:8px">✅ ${esc(t("added"))}</span>`
-                : `<select data-product="${idx}" class="${i.product_id ? "" : "invalid"}">${options}</select>`}
-              ${i.error ? `<div class="small danger" style="margin-top:6px">${esc(i.error)}</div>` : ""}
-            </div>
-          </div>`;
+    async function loadRequests() {
+      try { requests = await api("/api/requests"); } catch (e) { requests = []; }
+      $("req-card").hidden = !requests.length;
+      $("requests").innerHTML = requests.map((r) => {
+        const p = stock.find((x) => x.id === r.product_id);
+        return `<div class="list-item tappable" data-req="${r.id}">
+          <div class="lead">${icon(p)}</div><div class="grow"><div class="title">${esc(r.name)}</div></div>
+          <button type="button" class="icon-btn" data-req-done="${r.id}" aria-label="done">✕</button></div>`;
       }).join("");
-      updateReceiptFooter();
+    }
+    async function refresh() {
+      await Promise.all([loadStock(), loadCash()]);
+      await loadRequests();
+      if (!$("money-sum").closest("[data-panel]").hidden) loadMoney();
     }
 
-    function updateReceiptFooter() {
-      const sel = selectedItems();
-      const total = sel.reduce((a, i) => a + i.total_price, 0);
-      $("ai-total").textContent = fmtMoney(total);
-      $("save-receipt-label").textContent = t("save_selected", { n: sel.length });
-      if (activeTab === "photo") updateMainButton();
+    // ---------------------------------------------------------------- 🛒 Купить
+    function drawProducts() {
+      const q = $("q").value.trim().toLowerCase();
+      // Сначала то, что покупают чаще (по записям месяца), потом по алфавиту
+      const freq = {};
+      (cash ? cash.items : []).forEach((i) => { if (i.type === "purchase") freq[i.title] = (freq[i.title] || 0) + 1; });
+      const list = stock
+        .filter((p) => !q || p.name.toLowerCase().includes(q))
+        .sort((a, b) => (freq[b.name] || 0) - (freq[a.name] || 0) || a.name.localeCompare(b.name));
+      $("products").innerHTML = list.map((p) =>
+        `<button type="button" class="chip big" data-pid="${p.id}">${icon(p)} ${esc(p.name)}</button>`).join("")
+        || `<p class="small muted">${esc(t("nothing_found"))}</p>`;
+      $("new-product").textContent = q ? t("pu_add_new", { name: $("q").value.trim() }) : t("pu_add_new_empty");
     }
 
-    $("ai-items").addEventListener("change", async (ev) => {
-      const c = ev.target.dataset.check, p = ev.target.dataset.product;
-      if (c !== undefined) { aiItems[c].checked = ev.target.checked; }
-      if (p !== undefined && ev.target.value === "__new") {
-        // Товара из чека нет в справочнике — создаём его (название и единица из чека) и привязываем
-        const item = aiItems[p];
-        const created = await App.createProduct({ name: item.name, unit: UNITS.includes(item.unit) ? item.unit : "pcs" });
-        if (created) {
-          await loadStock();
-          item.product_id = created.id; item.checked = true; item.error = "";
-        }
-        return renderAiItems();
+    function drawToday() {
+      const rows = cash.items.filter((i) => i.date === cash.today);
+      const total = rows.filter((i) => i.type !== "in").reduce((a, i) => a + i.amount, 0);
+      $("today-total").textContent = rows.length ? fmtMoney(total) : "";
+      $("today").innerHTML = rows.map(rowHtml).join("") || `<p class="small muted">${esc(t("pu_today_empty"))}</p>`;
+    }
+
+    function rowHtml(i) {
+      let lead = "🧺", title = esc(i.title), hint = "";
+      if (i.type === "purchase") {
+        const p = stock.find((x) => x.name === i.title);
+        lead = icon(p);
+        hint = `${fmtQty(i.quantity)} ${esc(unitName(i.unit))}`;
+      } else if (i.type === "expense") {
+        lead = EXP_ICON[i.category] || "🧾";
+        title = esc(t("exp_" + (i.category || "other")).replace(/^\S+\s/, "")) + (i.title ? ` · ${esc(i.title)}` : "");
+      } else {
+        lead = "💵";
+        title = esc(t("money_received")) + (i.title ? ` · ${esc(i.title)}` : "");
       }
-      if (p !== undefined) {
-        const id = Number(ev.target.value) || null;
-        aiItems[p].product_id = id;
-        aiItems[p].checked = Boolean(id);      // выбрали товар вручную — отмечаем, сняли — снимаем
-        aiItems[p].error = "";
-      }
-      renderAiItems();
-    });
-
-    async function saveReceipt() {
-      if (saving) return;
-      const items = selectedItems();
-      if (!items.length) { toast(t("choose_items"), "error"); return; }
-      const total = items.reduce((a, i) => a + i.total_price, 0);
-      const ok = await confirm(t("confirm_receipt", { n: items.length, amount: fmtMoney(total) }), { icon: "🧾", okLabel: t("save") });
-      if (!ok || saving) return;
-
-      lock();
-      let saved = 0;
-      try {
-        // Позиции сохраняются по одной: ошибка одной не теряет остальные
-        for (const item of items) {
-          try {
-            await api("/api/purchase", { json: {
-              product_id: item.product_id,
-              quantity: item.quantity,
-              unit: UNITS.includes(item.unit) ? item.unit : null,   // неизвестная единица → единица склада
-              total_price: item.total_price,
-              payment_method: $("payment").value,
-              date: $("date").value || App.today(),
-            } });
-            item.state = "added"; item.checked = false; item.error = ""; saved += 1;
-          } catch (e) {
-            item.error = errorText(e);           // например «Товар не найден в справочнике»
-          }
-        }
-        renderAiItems();
-        toast(t("receipt_saved", { ok: saved, n: items.length }), saved === items.length ? "ok" : "error");
-        await Promise.all([loadStock(), loadRecent(), loadShopping()]);
-      } finally {
-        unlock();
-      }
-    }
-    $("save-receipt").addEventListener("click", saveReceipt);
-
-    // ---------- ИИ-помощник: свободный чат ----------
-    // История хранится в sessionStorage (на время открытия приложения) и целиком уходит на сервер:
-    // так ИИ помнит контекст разговора. Сервер добавляет актуальные склад, рецепты и закупки.
-    const CHAT_KEY = "kx_ai_chat";
-    let chatHistory = [];
-    try { chatHistory = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "[]"); } catch (e) { chatHistory = []; }
-    let chatBusy = false;
-
-    /** Безопасный вывод ответа ИИ: экранируем HTML, затем **жирный** → <b> */
-    function richText(s) {
-      return esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/^#+\s*/gm, "");
+      const sign = i.type === "in" ? "+" : "−";
+      return `<div class="list-item">
+        <div class="lead">${lead}</div>
+        <div class="grow"><div class="title">${title}</div>${hint ? `<div class="hint">${hint}</div>` : ""}</div>
+        <div class="amount ${i.type === "in" ? "text-success" : ""}">${sign}${fmtMoney(i.amount)}</div>
+        ${i.can_delete ? `<button type="button" class="icon-btn" data-del="${i.type}:${i.id}" aria-label="delete">🗑</button>` : ""}
+      </div>`;
     }
 
-    function renderChat(typing = false) {
-      const log = $("chat-log");
-      const hello = `
-        <div class="ai-hello">
-          <div class="ai-avatar">🤖</div>
-          <h3>${esc(t("ai_hello_title"))}</h3>
-          <div class="small">${esc(t("ai_hello_text"))}</div>
+    /** Большая цифра с подписью «= 2 015 000 сум», чтобы не ошибиться с нулями */
+    function bigNumber(name, placeholder) {
+      return `<input class="big-input" type="text" inputmode="decimal" name="${name}" placeholder="${esc(placeholder || "0")}" autocomplete="off">
+        <div class="small muted" data-echo="${name}"></div>`;
+    }
+    function bindEcho(body, name, fmt) {
+      const el = body.querySelector(`[name="${name}"]`), echo = body.querySelector(`[data-echo="${name}"]`);
+      el.addEventListener("input", () => { const v = num(el.value); echo.textContent = v > 0 ? "= " + fmt(v) : ""; el.classList.remove("invalid"); });
+    }
+    function dayPicker() {
+      return `<div class="small muted" style="margin-top:12px">${esc(t("buy_when"))}</div>
+        <div class="chips" data-role="day">
+          <button type="button" class="chip active" data-day="0">${esc(t("day_today"))}</button>
+          <button type="button" class="chip" data-day="-1">${esc(t("day_yesterday"))}</button>
         </div>`;
-      log.innerHTML = (chatHistory.length ? "" : hello) + chatHistory.map((m) => `
-        <div class="bubble ${m.role === "user" ? "user" : "ai"} ${m.error ? "error" : ""}">${m.role === "user" ? esc(m.text) : `<span class="who">🤖 ${esc(t("ai_name"))}</span>${richText(m.text)}`}</div>`).join("")
-        + (typing ? `<div class="bubble ai"><span class="typing"><i></i><i></i><i></i></span></div>` : "");
-      log.scrollTop = log.scrollHeight;
-      $("chat-suggestions").hidden = chatHistory.length > 0;
+    }
+    function bindDayPicker(body, state) {
+      body.querySelector('[data-role="day"]').addEventListener("click", (ev) => {
+        const c = ev.target.closest("[data-day]");
+        if (!c) return;
+        state.day = Number(c.dataset.day);
+        body.querySelectorAll("[data-day]").forEach((x) => x.classList.toggle("active", x === c));
+      });
     }
 
-    function renderSuggestions() {
-      $("chat-suggestions").innerHTML = ["ai_q1", "ai_q2", "ai_q3", "ai_q4"].map((k) =>
-        `<button type="button" class="chip" data-q="${esc(t(k))}">${esc(t(k))}</button>`).join("");
+    /** Покупка продукта: сколько купил → сколько заплатил за всё → записать */
+    function openBuy(p) {
+      const state = { day: 0 };
+      const u = unitName(p.unit);
+      const body = document.createElement("div");
+      body.className = "form";
+      body.innerHTML = `
+        <div class="field"><label>${esc(t("buy_qty", { unit: u }))}</label>${bigNumber("qty")}</div>
+        <div class="field"><label>${esc(t("buy_paid"))}</label>${bigNumber("paid")}</div>
+        <div class="small" data-role="per-unit"></div>
+        ${p.price_per_unit ? `<div class="small muted">${esc(t("buy_usual", { price: fmtMoney(p.price_per_unit), unit: u }))}</div>` : ""}
+        ${dayPicker()}`;
+      bindEcho(body, "qty", (v) => `${fmtQty(v)} ${u}`);
+      bindEcho(body, "paid", fmtMoney);
+      bindDayPicker(body, state);
+      const per = () => {
+        const q = num(body.querySelector('[name="qty"]').value), s = num(body.querySelector('[name="paid"]').value);
+        body.querySelector('[data-role="per-unit"]').textContent = q > 0 && s > 0 ? t("buy_per_unit", { price: fmtMoney(s / q), unit: u }) : "";
+      };
+      body.addEventListener("input", per);
+      modal({
+        title: `${icon(p)} ${p.name}`, body,
+        actions: [
+          { label: t("cancel"), kind: "secondary" },
+          { label: t("buy_save"), onClick: async () => {
+            const qEl = body.querySelector('[name="qty"]'), sEl = body.querySelector('[name="paid"]');
+            const q = num(qEl.value), s = num(sEl.value);
+            if (!(q > 0)) { qEl.classList.add("invalid"); toast(t("err_qty"), "error"); return false; }
+            if (!(s > 0)) { sEl.classList.add("invalid"); toast(t("err_paid"), "error"); return false; }
+            // Защита от лишнего/потерянного нуля: цена за единицу сильно не как обычно — переспрашиваем
+            const usual = Number(p.price_per_unit || 0), price = s / q;
+            if (usual > 0 && (price > usual * 2.5 || price < usual / 2.5)) {
+              const ok = await confirm(esc(t("buy_check", { price: fmtMoney(price), unit: u, usual: fmtMoney(usual) })),
+                { icon: "⚠️", okLabel: t("buy_check_ok") });
+              if (!ok) return false;
+            }
+            try {
+              await api("/api/purchase", { json: { product_id: p.id, quantity: q, total_price: Math.round(s * 100) / 100,
+                payment_method: "cash", date: shiftDay(cash.today, state.day) } });
+              toast(t("buy_saved", { name: p.name, qty: fmtQty(q), unit: u, amount: fmtMoney(s) }));
+              $("q").value = "";
+              refresh();
+            } catch (e) { showError(e); return false; }
+          } },
+        ],
+      });
+      setTimeout(() => body.querySelector('[name="qty"]').focus(), 150);
     }
 
-    async function sendChat(text) {
-      text = text.trim();
-      if (!text || chatBusy) return;
-      chatBusy = true;
-      $("chat-send").disabled = true;
-      chatHistory.push({ role: "user", text });
-      $("chat-text").value = ""; autoGrow();
-      renderChat(true);
-      // Если Google перегружен, ответ может идти дольше — через 12 с говорим об этом под «…»
-      const slowTimer = setTimeout(() => {
-        const dots = document.querySelector("#chat-log .typing");
-        if (dots) dots.insertAdjacentHTML("afterend", `<div class="small muted" style="margin-top:4px">${esc(t("ai_slow"))}</div>`);
-      }, 12000);
+    /** Не продукт: арава, стоянка, моющие, посуда, такси, другое */
+    function openExpense() {
+      const state = { day: 0, cat: null };
+      const body = document.createElement("div");
+      body.className = "form";
+      body.innerHTML = `
+        <div class="small muted">${esc(t("exp_what"))}</div>
+        <div class="chips wrap" data-role="cat">${EXP.map((c) => `<button type="button" class="chip big" data-cat="${c}">${esc(t("exp_" + c))}</button>`).join("")}</div>
+        <div class="field" style="margin-top:10px"><input name="note" maxlength="200" autocomplete="off" placeholder="${esc(t("exp_note"))}"></div>
+        <div class="field"><label>${esc(t("buy_paid"))}</label>${bigNumber("paid")}</div>
+        ${dayPicker()}`;
+      bindEcho(body, "paid", fmtMoney);
+      bindDayPicker(body, state);
+      body.querySelector('[data-role="cat"]').addEventListener("click", (ev) => {
+        const c = ev.target.closest("[data-cat]");
+        if (!c) return;
+        state.cat = c.dataset.cat;
+        body.querySelectorAll("[data-cat]").forEach((x) => x.classList.toggle("active", x === c));
+        body.querySelector('[name="note"]').placeholder = t(state.cat === "other" ? "exp_note_other" : "exp_note");
+      });
+      modal({
+        title: t("exp_title"), body,
+        actions: [
+          { label: t("cancel"), kind: "secondary" },
+          { label: t("buy_save"), onClick: async () => {
+            const note = body.querySelector('[name="note"]').value.trim();
+            const sEl = body.querySelector('[name="paid"]'), s = num(sEl.value);
+            if (!state.cat) { toast(t("exp_pick"), "error"); return false; }
+            if (state.cat === "other" && !note) { body.querySelector('[name="note"]').classList.add("invalid"); toast(t("exp_note_other"), "error"); return false; }
+            if (!(s > 0)) { sEl.classList.add("invalid"); toast(t("err_paid"), "error"); return false; }
+            try {
+              await api("/api/cash", { json: { kind: "expense", category: state.cat, note, amount: s, date: shiftDay(cash.today, state.day) } });
+              toast(t("exp_saved", { amount: fmtMoney(s) }));
+              refresh();
+            } catch (e) { showError(e); return false; }
+          } },
+        ],
+      });
+    }
+
+    /** 💵 Получил деньги: сколько и от кого */
+    function openGotMoney() {
+      const state = { day: 0 };
+      const names = [...new Set((money || cash).items.filter((i) => i.type === "in" && i.title).map((i) => i.title))].slice(0, 6);
+      const body = document.createElement("div");
+      body.className = "form";
+      body.innerHTML = `
+        <div class="field"><label>${esc(t("got_amount"))}</label>${bigNumber("amount")}</div>
+        <div class="field"><label>${esc(t("got_from"))}</label><input name="from" maxlength="100" autocomplete="off"></div>
+        ${names.length ? `<div class="chips wrap" data-role="names">${names.map((n) => `<button type="button" class="chip" data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}
+        ${dayPicker()}`;
+      bindEcho(body, "amount", fmtMoney);
+      bindDayPicker(body, state);
+      body.addEventListener("click", (ev) => {
+        const c = ev.target.closest("[data-name]");
+        if (c) body.querySelector('[name="from"]').value = c.dataset.name;
+      });
+      modal({
+        title: t("money_got"), body,
+        actions: [
+          { label: t("cancel"), kind: "secondary" },
+          { label: t("buy_save"), onClick: async () => {
+            const aEl = body.querySelector('[name="amount"]'), a = num(aEl.value);
+            if (!(a > 0)) { aEl.classList.add("invalid"); toast(t("err_paid"), "error"); return false; }
+            try {
+              await api("/api/cash", { json: { kind: "in", amount: a, note: body.querySelector('[name="from"]').value.trim(),
+                date: shiftDay(cash.today, state.day) } });
+              toast(t("got_saved", { amount: fmtMoney(a) }));
+              refresh();
+            } catch (e) { showError(e); return false; }
+          } },
+        ],
+      });
+    }
+
+    // ---------------------------------------------------------------- 💵 Деньги
+    async function loadMoney() {
+      if (!month) month = (cash && cash.month) || App.today().slice(0, 7);
+      $("m-title").textContent = monthTitle(month);
+      $("money-list").innerHTML = App.skeletonHtml(3);
       try {
-        // Ошибки (503 — ИИ недоступен, 429 — лимит) не попадают в историю, которую видит модель
-        const payload = chatHistory.filter((m) => !m.error).slice(-16).map(({ role, text }) => ({ role, text }));
-        // Сервер сам ограничивает ответ ~50 с; приложение ждёт не дольше 70 с
-        const res = await api("/api/ai/chat", { json: { messages: payload }, timeout: 70000 });
-        chatHistory.push({ role: "assistant", text: res.answer });
-      } catch (e) {
-        // Понятные сообщения для чата вместо общих текстов про «распознавание»
-        const text = e.status === 503 || e.status === 502 ? t("ai_busy")
-          : e.status === 408 || e.status === 0 ? t("ai_timeout") : errorText(e);
-        chatHistory.push({ role: "assistant", text, error: true });
-      } finally {
-        clearTimeout(slowTimer);
-        chatBusy = false;
-        $("chat-send").disabled = false;
-        sessionStorage.setItem(CHAT_KEY, JSON.stringify(chatHistory.slice(-40)));
-        renderChat();
-      }
+        money = await api("/api/cash", { query: { month } });
+      } catch (e) { showError(e); return; }
+      const line = (label, v, cls = "") => `<div class="sum-line ${cls}"><span>${esc(label)}</span><b class="num">${v}</b></div>`;
+      $("money-sum").innerHTML =
+        line(t("money_start"), fmtMoney(money.start_balance)) +
+        line(t("money_received"), "+" + fmtMoney(money.received), "text-success") +
+        line(t("money_food"), "−" + fmtMoney(money.purchases)) +
+        line(t("money_other"), "−" + fmtMoney(money.expenses)) +
+        line(t("money_end"), fmtMoney(money.end_balance), "total");
+      let last = "";
+      $("money-list").innerHTML = money.items.map((i) => {
+        const head = i.date !== last ? `<div class="list-date">${fmtDate(i.date)}</div>` : "";
+        last = i.date;
+        return head + rowHtml(i);
+      }).join("") || `<p class="small muted">${esc(t("money_empty"))}</p>`;
+    }
+    function shiftMonth(d) {
+      const [y, m] = month.split("-").map(Number);
+      const x = new Date(y, m - 1 + d, 1);
+      month = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`;
+      loadMoney();
     }
 
-    function autoGrow() {
-      const ta = $("chat-text");
-      ta.style.height = "auto";
-      ta.style.height = Math.min(ta.scrollHeight, 140) + "px";
-    }
-
-    $("chat-form").addEventListener("submit", (ev) => { ev.preventDefault(); sendChat($("chat-text").value); });
-    $("chat-text").addEventListener("input", autoGrow);
-    $("chat-text").addEventListener("keydown", (ev) => {
-      // Enter — отправить, Shift+Enter — новая строка (на телефоне Enter просто переносит строку)
-      if (ev.key === "Enter" && !ev.shiftKey && !("ontouchstart" in window)) { ev.preventDefault(); sendChat($("chat-text").value); }
+    // ---------------------------------------------------------------- события
+    $("q").addEventListener("input", drawProducts);
+    $("products").addEventListener("click", (ev) => {
+      const c = ev.target.closest("[data-pid]");
+      if (c) openBuy(stock.find((p) => String(p.id) === c.dataset.pid));
     });
-    $("chat-suggestions").addEventListener("click", (ev) => {
-      const b = ev.target.closest("[data-q]");
-      if (b) sendChat(b.dataset.q);
+    $("new-product").addEventListener("click", async () => {
+      const p = await App.createProduct({ name: $("q").value.trim() });
+      if (!p) return;
+      await loadStock();
+      openBuy(stock.find((x) => x.id === p.id) || p);
     });
-
-    // ---------- Что купить на неделю: из меню повара (потребность − остаток) ----------
-    async function loadShopping() {
-      try {
-        const s = await api("/api/menu/shopping");
-        const buy = s.items.filter((i) => i.to_buy > 0);
-        $("shop-card").hidden = !s.items.length;
-        $("shop-total").textContent = fmtMoney(s.estimate_total);
-        $("shop").innerHTML = buy.map((i) => `
-          <div class="list-item tappable" data-buy="${i.product_id}" data-qty="${i.to_buy}">
-            <div class="lead">${App.CATEGORY_ICONS[i.category] || "🧺"}</div>
-            <div class="grow"><div class="title">${esc(i.product)}</div>
-              <div class="hint">${esc(t("need"))} ${fmtQty(i.need)} · ${esc(t("in_stock"))} ${fmtQty(i.have)} ${esc(i.unit)} · ≈ ${fmtMoney(i.estimate)}</div></div>
-            <div class="amount text-warning">＋${fmtQty(i.to_buy)} ${esc(i.unit)}</div></div>`).join("")
-          || `<p class="ok">${esc(t("shopping_all_in_stock"))}</p>`;
-      } catch (e) { $("shop-card").hidden = true; }
-    }
-    // Нажатие на строку — заполняем форму ручной закупки этим товаром и количеством
-    $("shop").addEventListener("click", (ev) => {
-      const it = ev.target.closest("[data-buy]");
-      if (!it) return;
-      document.querySelector('.tabs [data-tab="manual"]').click();
-      $("product").value = it.dataset.buy;
-      $("product").dispatchEvent(new Event("change"));
-      $("quantity").value = it.dataset.qty;
-      $("quantity").dispatchEvent(new Event("input"));
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    });
-
-    // ---------- Главная кнопка Telegram / своя кнопка ----------
-    function updateMainButton() {
-      if (!mb) {
-        $("save-manual").hidden = activeTab !== "manual";
-        $("save-receipt").hidden = activeTab !== "photo";
+    $("requests").addEventListener("click", async (ev) => {
+      const done = ev.target.closest("[data-req-done]");
+      if (done) {
+        const r = requests.find((x) => String(x.id) === done.dataset.reqDone);
+        if (await confirm(esc(t("req_done_confirm", { name: r.name })), { icon: "📝", okLabel: t("req_done_ok") })) {
+          try { await api(`/api/requests/${r.id}/done`, { method: "POST" }); loadRequests(); } catch (e) { showError(e); }
+        }
         return;
       }
-      if (activeTab === "manual") { mb.setText("💾 " + t("save_purchase")); mb.show(); }
-      else if (activeTab === "photo" && aiItems.length) { mb.setText("💾 " + t("save_selected", { n: selectedItems().length })); mb.show(); }
-      else mb.hide();                            // в чате с ИИ главная кнопка не нужна
-    }
-
-    if (mb) mb.onClick(() => (activeTab === "manual" ? saveManual() : activeTab === "photo" ? saveReceipt() : null));
-
-    // ---------- Запуск ----------
-    $("date").value = App.today();
-    updateManualTotal();
-    renderSuggestions();
-    renderChat();
-    App.initTabs((tab) => {
-      activeTab = ["photo", "ai"].includes(tab) ? tab : "manual";
-      updateMainButton();
-      if (tab === "ai") setTimeout(() => { $("chat-log").scrollTop = $("chat-log").scrollHeight; }, 50);
+      const it = ev.target.closest("[data-req]");
+      if (!it) return;
+      const r = requests.find((x) => String(x.id) === it.dataset.req);
+      const p = stock.find((x) => x.id === r.product_id);
+      if (p) return openBuy(p);
+      $("q").value = r.name;                     // продукта нет в справочнике — ищем по названию
+      drawProducts();
+      $("q").scrollIntoView({ behavior: "smooth", block: "center" });
     });
+    document.addEventListener("click", async (ev) => {
+      const b = ev.target.closest("[data-del]");
+      if (!b) return;
+      const [type, id] = b.dataset.del.split(":");
+      const item = [...(cash ? cash.items : []), ...(money ? money.items : [])].find((i) => i.type === type && String(i.id) === id);
+      const name = item.type === "purchase" ? item.title : item.title || t(item.type === "in" ? "money_received" : "exp_" + item.category);
+      if (!(await confirm(esc(t("del_confirm", { name, amount: fmtMoney(item.amount) })), { icon: "🗑", okLabel: t("del_ok") }))) return;
+      try {
+        await api(type === "purchase" ? `/api/purchase/${id}` : `/api/cash/${id}`, { method: "DELETE" });
+        toast(t("deleted"));
+        refresh();
+      } catch (e) { showError(e); }
+    });
+    $("not-food").addEventListener("click", openExpense);
+    $("got-money").addEventListener("click", openGotMoney);
+    $("m-prev").addEventListener("click", () => shiftMonth(-1));
+    $("m-next").addEventListener("click", () => shiftMonth(1));
     $("stock-raw").addEventListener("click", () => StockTools.openRaw());
     $("stock-inv").addEventListener("click", () => StockTools.openInventory());
-    loadStock();
-    loadRecent();
-    loadShopping();
+
+    // ---------------------------------------------------------------- запуск
+    App.initTabs((tab) => { if (tab === "money") loadMoney(); });
+    refresh();
   </script>
 </body>
 </html>

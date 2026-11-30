@@ -1066,3 +1066,12 @@ th.right, td.right { text-align: right; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
 .recipe-card.is-archived { opacity: 0.6; }
 .undo-btn { margin-top: 4px; }
+
+/* ---------- 29. Простой экран закупщика ---------- */
+.chip.big { font-size: 15px; padding: 10px 14px; }
+.big-input { font-size: 26px; font-weight: 700; padding: 12px 14px; text-align: center; font-variant-numeric: tabular-nums; }
+.month-nav.card { justify-content: space-between; padding: 8px 10px; text-transform: capitalize; }
+.sum-line { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px dashed var(--border); font-size: 15px; }
+.sum-line:last-child { border-bottom: 0; }
+.sum-line.total { font-size: 19px; padding-top: 10px; }
+.list-date { font-size: 13px; color: var(--text-muted); font-weight: 600; margin: 10px 0 2px; }

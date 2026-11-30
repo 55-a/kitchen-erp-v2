@@ -304,3 +304,33 @@ class ClientOrder(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class CashMove(Base):
+    """Деньги закупщика (как в его Excel): «получил» от владельца и «прочие расходы» — всё, что не продукт
+    (арава, стоянка, моющие, такси…). Закупки продуктов — в таблице purchases.
+    На руках = всё полученное − продукты − прочие расходы."""
+
+    __tablename__ = "cash_moves"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))             # in | expense
+    amount: Mapped[Decimal] = mapped_column(Money)
+    category: Mapped[str | None] = mapped_column(String(30))  # для expense: carry, parking, cleaning, tools, taxi, other
+    note: Mapped[str | None] = mapped_column(String(255))     # от кого получил / что купил
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
+    created_by: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ShoppingRequest(Base):
+    """«Повар просит купить»: из кнопки «🛒 Закончилось». Закрывается сама, когда закупщик купил этот продукт."""
+
+    __tablename__ = "shopping_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    product_id: Mapped[int | None] = mapped_column(ForeignKey("stock.id", ondelete="SET NULL"))
+    requested_by: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    done_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
