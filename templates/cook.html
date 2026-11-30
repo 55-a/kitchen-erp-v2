@@ -11,7 +11,7 @@
 <body>
   <!--
     Экран повара — максимально просто, две вкладки:
-    🍳 Сегодня  — кто обедает и сколько готовить (по заявкам клиентов + запас),
+    🍳 Обед  — полоска дней (сегодня или любой день за месяц назад), кто обедает и сколько готовить (по заявкам клиентов + запас),
                   дальше 4 шага по очереди: что на обед → приготовил → сколько поели → сколько осталось.
                   Склад повар не ведёт: продукты списываются по рецепту сами.
                   «🛒 Что-то закончилось?» — сообщение закупщику.
@@ -37,6 +37,14 @@
 
     <!-- ===== Сегодня ===== -->
     <section data-panel="today" hidden>
+      <!-- За какой день записываем: сегодня или любой из прошлых (записать неделю) -->
+      <div class="card day-pick">
+        <div class="small muted" data-i18n="day_pick_title"></div>
+        <div class="day-strip" id="day-strip"></div>
+        <button type="button" class="btn secondary" id="other-day" style="margin-top:8px;width:100%" data-i18n="day_other"></button>
+        <input type="date" id="day-input" class="sr-only" aria-hidden="true" tabindex="-1">
+      </div>
+      <div id="day-banner"></div>
       <div class="card lunch-head" id="lunch-head"><div class="skeleton block"></div></div>
       <div id="steps" class="steps"></div>
       <button type="button" class="btn ghost" id="shortage-btn" style="margin-top:12px" data-i18n="btn_shortage"></button>
@@ -270,10 +278,75 @@
     const normRecipe = (r) => ({ shelf_life_hours: 24, version: 1, has_photo: false, ...r,
       category: r.category || "main", shelf_life_hours: r.shelf_life_hours || 24, version: r.version || 1 });
 
+    // ---------- За какой день записываем ----------
+    let selDate = null;                         // null — сегодня; иначе "2026-11-28"
+    let week = [];
+    const dq = () => (selDate ? { date: selDate } : undefined);
+    const longDate = (iso) => {
+      const d = new Date(iso + "T12:00:00");
+      return d.toLocaleDateString(I18N.lang === "uz" ? "uz-UZ" : I18N.lang || "ru", { weekday: "long", day: "numeric", month: "long" });
+    };
+
     async function loadDay() {
-      try { day = await api("/api/cook/day"); renderDay(); }
+      try { day = await api("/api/cook/day", { query: dq() }); renderDay(); }
       catch (e) { $("lunch-head").innerHTML = `<div class="error-box">${esc(errorText(e))}</div>`; $("steps").innerHTML = ""; }
+      loadWeek();
     }
+
+    async function loadWeek() {
+      try { week = await api("/api/cook/week"); } catch (e) { week = []; }
+      const cur = day ? day.date : null;
+      $("day-strip").innerHTML = week.map((w, i) => {
+        const isToday = i === week.length - 1, isYesterday = i === week.length - 2;
+        const done = w.step === "done" || (w.step === "dishes" && w.recorded_before > 0);
+        const started = !done && w.step !== "dishes";
+        const label = isToday ? t("day_today") : isYesterday ? t("day_yesterday") : t("wd_short_" + w.weekday);
+        return `<button type="button" class="day-btn ${w.date === cur ? "active" : ""}" data-date="${w.date}">
+          <span class="d-name">${esc(label)}</span><span class="d-num">${Number(w.date.slice(8))}</span>
+          <span class="d-mark">${done ? "✅" : started ? "⏳" : "·"}</span></button>`;
+      }).join("");
+      const a = $("day-strip").querySelector(".active");
+      if (a) a.scrollIntoView({ inline: "center", block: "nearest" });
+    }
+
+    function pickDay(iso) {
+      const today = week.length ? week[week.length - 1].date : App.today();
+      selDate = !iso || iso === today ? null : iso;
+      $("steps").innerHTML = "";
+      $("lunch-head").innerHTML = `<div class="skeleton block"></div>`;
+      loadDay();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    /** Жёлтая подсказка: записываем НЕ сегодня; и предупреждение, если день уже записан из Excel */
+    function renderBanner() {
+      let html = "";
+      if (!day.is_today) {
+        html += `<div class="day-banner warn">📅 ${esc(t("day_writing_for"))} <b>${esc(longDate(day.date))}</b>
+          <button type="button" class="link-btn" data-day-today>↩ ${esc(t("day_back_today"))}</button></div>`;
+      }
+      if (day.recorded_before > 0) {
+        html += `<div class="day-banner ok">✅ ${esc(t("day_already", { n: fmtQty(day.recorded_before) }))}</div>`;
+      }
+      $("day-banner").innerHTML = html;
+    }
+
+    $("day-strip").addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-date]");
+      if (b) pickDay(b.dataset.date);
+    });
+    $("day-banner").addEventListener("click", (ev) => { if (ev.target.closest("[data-day-today]")) pickDay(null); });
+    $("other-day").addEventListener("click", () => {
+      const inp = $("day-input");
+      const today = week.length ? week[week.length - 1].date : App.today();
+      inp.max = today;
+      const min = new Date(today + "T12:00:00"); min.setDate(min.getDate() - 31);
+      inp.min = min.toISOString().slice(0, 10);
+      inp.value = day ? day.date : today;
+      if (inp.showPicker) { try { inp.showPicker(); return; } catch (e) { /* старые браузеры */ } }
+      inp.click();
+    });
+    $("day-input").addEventListener("change", () => { if ($("day-input").value) pickDay($("day-input").value); });
 
     // ================================================================ Сегодня
     /** Шапка: кто обедает (по заявкам или «как обычно») и сколько готовить */
@@ -345,6 +418,7 @@
     }
 
     function renderDay() {
+      renderBanner();
       renderHead();
       const current = day.step === "done" ? STEPS.length : STEPS.indexOf(day.step);
       const titles = { dishes: "step_dishes", cook: "step_cook", deliver: "step_deliver", leftover: "step_left" };
@@ -392,23 +466,23 @@
       if (act === "dishes") return pickDishes();
       if (act === "undo") {
         if (!(await confirm(esc(t("undo_confirm_step", { what: t(UNDO_WHAT[day.step]) })), { icon: "↩", okLabel: t("undo_ok") }))) return;
-        return send(b, () => api("/api/cook/day/undo", { method: "POST" }), "undone");
+        return send(b, () => api("/api/cook/day/undo", { method: "POST", query: dq() }), "undone");
       }
       const val = (name) => parseInt(($("steps").querySelector(`[name="${name}"]`) || {}).value, 10) || 0;
       if (act === "cooked") {
         const n = val("cooked");
         if (!(n > 0)) return toast(t("quantity_required"), "error");
-        return send(b, () => api("/api/cook/day/cooked", { json: { portions: n } }), "cooked_ok", { n });
+        return send(b, () => api("/api/cook/day/cooked", { json: { portions: n }, query: dq() }), "cooked_ok", { n });
       }
       if (act === "delivered") {
         const items = day.people.map((p, i) => ({ client: p.client, portions: val("c" + i) }));
         const n = items.reduce((a, x) => a + x.portions, 0);
         if (!n) return toast(t("quantity_required"), "error");
         if (n > day.remaining) return toast(t("err_not_enough_portions"), "error");
-        return send(b, () => api("/api/cook/day/delivered", { json: { items } }), "delivered_ok", { n });
+        return send(b, () => api("/api/cook/day/delivered", { json: { items }, query: dq() }), "delivered_ok", { n });
       }
       if (act === "leftover") {
-        return send(b, () => api("/api/cook/day/leftover", { json: { portions: val("left") } }), "left_ok");
+        return send(b, () => api("/api/cook/day/leftover", { json: { portions: val("left") }, query: dq() }), "left_ok");
       }
     });
     $("steps").addEventListener("input", updateDeliverTotal);
@@ -416,7 +490,7 @@
     /** Кнопка блокируется на время запроса; ответ сервера — новое состояние дня */
     async function send(btn, fn, okKey, params) {
       btn.disabled = true;
-      try { day = await fn(); renderDay(); toast(t(okKey, params)); App.haptic && App.haptic("success"); }
+      try { day = await fn(); renderDay(); loadWeek(); toast(t(okKey, params)); App.haptic && App.haptic("success"); }
       catch (e) { showError(e); }
       finally { btn.disabled = false; }
     }
@@ -453,7 +527,7 @@
       modal({ title: "🍽 " + t("step_dishes"), body, actions: [
         { label: t("cancel"), kind: "secondary" },
         { label: "💾 " + t("save"), onClick: async () => {
-          try { day = await api("/api/cook/day/dishes", { method: "PUT", json: { recipe_ids: [...chosen] } }); renderDay(); }
+          try { day = await api("/api/cook/day/dishes", { method: "PUT", json: { recipe_ids: [...chosen] }, query: dq() }); renderDay(); }
           catch (e) { showError(e); return false; }
         } },
       ] });

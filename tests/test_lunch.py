@@ -198,3 +198,46 @@ async def test_shortage_goes_to_purchaser_and_owner(api):
     assert r.status_code == 200 and r.json()["sent"] == 2
     assert sorted(m["chat_id"] for m in SENT) == [OWNER_ID, PURCHASER_ID]
     assert "• Масло\n• Рис" in SENT[0]["text"] and SENT[0]["button_url"] is None
+
+
+# ------------------------------------------------------------------ Запись прошлого дня (повар вносит неделю)
+
+async def test_cook_records_past_day(api, db, monkeypatch):
+    set_now(monkeypatch, MON, 9)
+    ids = await recipe_ids(db)
+    h = auth_headers(COOK_ID)
+    q = {"date": THU.isoformat()}
+
+    day = (await api.get("/api/cook/day", params=q, headers=h)).json()
+    assert day["date"] == THU.isoformat() and day["is_today"] is False and day["step"] == "dishes"
+    await api.put("/api/cook/day/dishes", params=q, json={"recipe_ids": [ids["Плов"]]}, headers=h)
+    await api.post("/api/cook/day/cooked", params=q, json={"portions": 30}, headers=h)
+    items = [{"client": "NO NAMELA", "portions": 25}]
+    day = (await api.post("/api/cook/day/delivered", params=q, json={"items": items}, headers=h)).json()
+    assert day["step"] == "leftover"
+    async with db() as s:
+        rows = (await s.execute(select(ClientDelivery).where(ClientDelivery.date == THU))).scalars().all()
+    assert [(d.client_name, d.portions) for d in rows] == [("NO NAMELA", 25)]
+    # Сегодняшний день не задет
+    assert (await api.get("/api/cook/day", headers=h)).json()["step"] == "dishes"
+
+    # Будущее и слишком старое — нельзя
+    r = await api.get("/api/cook/day", params={"date": (MON + dt.timedelta(days=1)).isoformat()}, headers=h)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "date_in_future"
+    r = await api.get("/api/cook/day", params={"date": (MON - dt.timedelta(days=40)).isoformat()}, headers=h)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "date_too_old"
+
+
+async def test_day_from_excel_not_recorded_twice(api, db, monkeypatch):
+    set_now(monkeypatch, MON, 9)
+    ids = await recipe_ids(db)
+    h = auth_headers(COOK_ID)
+    old = dt.date(2026, 11, 2)                       # в истории (как из Excel) уже есть обеды за этот день
+    q = {"date": old.isoformat()}
+    set_now(monkeypatch, old + dt.timedelta(days=3), 9)
+    day = (await api.get("/api/cook/day", params=q, headers=h)).json()
+    assert day["recorded_before"] == 29
+    await api.put("/api/cook/day/dishes", params=q, json={"recipe_ids": [ids["Самса"]]}, headers=h)
+    await api.post("/api/cook/day/cooked", params=q, json={"portions": 30}, headers=h)
+    r = await api.post("/api/cook/day/delivered", params=q, json={"items": [{"client": "NO NAMELA", "portions": 5}]}, headers=h)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "day_already_recorded"

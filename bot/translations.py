@@ -146,9 +146,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "rcat_bakery": "Выпечка",
         "rcat_salad": "Салаты",
         "rcat_other": "Другое",
-        "reminder_leftovers": "🍲 <b>Остались порции</b>\n{lines}\n\nОтметьте в приложении: «🍳 Сегодня» → «Сколько осталось».",
+        "reminder_leftovers": "🍲 <b>Остались порции</b>\n{lines}\n\nОтметьте в приложении: «🍳 Обед» → «Сколько осталось».",
         "reminder_line": "• {dish}: {portions} порц. (годно до {until})",
-        "btn_leftovers": "🍳 Сегодня",
+        "btn_leftovers": "🍳 Обед",
         "shortage_msg": "🛒 <b>Закончилось на кухне</b> (повар {who}):\n{items}",
     },
     "en": {

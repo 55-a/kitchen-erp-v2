@@ -174,10 +174,10 @@ async def _movements(session: AsyncSession, batch_ids: list[int]) -> list[BatchM
         select(BatchMovement).where(BatchMovement.batch_id.in_(batch_ids)).order_by(BatchMovement.id))).scalars().all())
 
 
-async def day_state(session: AsyncSession) -> dict:
-    """Всё для экрана «Сегодня»: кто обедает, сколько готовить, блюда и текущий шаг."""
+async def day_state(session: AsyncSession, today: dt.date | None = None) -> dict:
+    """Всё для экрана «Сегодня» (или выбранного дня): кто обедает, сколько готовить, блюда и текущий шаг."""
     settings = get_settings()
-    today = local_today()
+    today = today or local_today()
     orders = await _orders_for(session, today)
     people = []
     for c in (await session.execute(select(Client).order_by(Client.name))).scalars().all():
@@ -232,9 +232,15 @@ async def day_state(session: AsyncSession) -> dict:
         step = "leftover"
     else:
         step = "done"
+    # Обеды этого дня, записанные раньше без экрана повара (перенос из Excel) — чтобы не записать второй раз
+    batch_ids = {b.id for b in batches}
+    old = [d for d in (await session.execute(select(ClientDelivery).where(ClientDelivery.date == today))).scalars()
+           if d.batch_id not in batch_ids]
     return {
         "date": today.isoformat(),
         "weekday": today.weekday(),
+        "is_today": today == local_today(),
+        "recorded_before": sum(int(d.portions or 0) for d in old),
         "people": people,
         "people_total": total,
         "buffer_pct": settings.lunch_buffer_pct,
@@ -250,12 +256,41 @@ async def day_state(session: AsyncSession) -> dict:
     }
 
 
+def cook_day(user: AuthUser, day: dt.date | None) -> dt.date:
+    """Какой день записывает повар: по умолчанию сегодня, можно до 31 дня назад (записать прошлую неделю)."""
+    today = local_today()
+    if day is None:
+        return today
+    if day > today:
+        raise ServiceError(400, "date_in_future", "Этот день ещё не наступил")
+    if day < today - dt.timedelta(days=31) and not user.is_owner_account:
+        raise ServiceError(400, "date_too_old", "Больше месяца назад — попросите владельца")
+    return day
+
+
 @router.get("/cook/day")
 async def get_day(
+    date: dt.date | None = Query(None),
     user: AuthUser = Depends(require_roles("cook")),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    return await day_state(session)
+    return await day_state(session, cook_day(user, date))
+
+
+@router.get("/cook/week")
+async def get_week(
+    user: AuthUser = Depends(require_roles("cook")),
+    session: AsyncSession = Depends(get_session),
+) -> list[dict]:
+    """Последние 8 дней для полоски дат у повара: какой день уже записан (✅), какой начат, какой пустой."""
+    today = local_today()
+    out = []
+    for i in range(7, -1, -1):
+        d = today - dt.timedelta(days=i)
+        s = await day_state(session, d)
+        out.append({"date": d.isoformat(), "weekday": d.weekday(), "step": s["step"],
+                    "recorded_before": s["recorded_before"]})
+    return out
 
 
 class DishesIn(BaseModel):
@@ -265,11 +300,12 @@ class DishesIn(BaseModel):
 @router.put("/cook/day/dishes")
 async def put_dishes(
     body: DishesIn,
+    date: dt.date | None = Query(None),
     user: AuthUser = Depends(require_roles("cook")),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     """Что сегодня на обед. Блюдо, которое уже сварили, убрать нельзя (сначала «Отменить»)."""
-    today = local_today()
+    today = cook_day(user, date)
     wanted = list(dict.fromkeys(body.recipe_ids))
     found = (await session.execute(select(Recipe).where(Recipe.id.in_(wanted)))).scalars().all()
     if len(found) != len(wanted):
@@ -284,7 +320,7 @@ async def put_dishes(
         if rid not in have:
             session.add(MenuItem(date=today, recipe_id=rid, portions=0, created_by=user.telegram_id))
     await session.commit()
-    return await day_state(session)
+    return await day_state(session, today)
 
 
 class CookedIn(BaseModel):
@@ -294,21 +330,22 @@ class CookedIn(BaseModel):
 @router.post("/cook/day/cooked")
 async def post_cooked(
     body: CookedIn,
+    date: dt.date | None = Query(None),
     user: AuthUser = Depends(require_roles("cook")),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     """«Приготовил N порций»: партия по каждому блюду обеда, продукты списываются по рецепту.
     Нехватка на складе не мешает — склад поправит инвентаризация."""
-    state = await day_state(session)
+    today = cook_day(user, date)
+    state = await day_state(session, today)
     todo = [d for d in state["dishes"] if d["batch_id"] is None]
     if not todo:
         raise ServiceError(400, "nothing_to_cook", "Сначала выберите, что на обед")
-    today = local_today()
     for d in todo:
         await create_batch(session, recipe_id=d["recipe_id"], planned_yield=Decimal(body.portions), actual_yield=None,
                            date=today, created_by=user.telegram_id, strict=False)
     await session.commit()
-    return await day_state(session)
+    return await day_state(session, today)
 
 
 class DeliveredItem(BaseModel):
@@ -323,11 +360,12 @@ class DeliveredIn(BaseModel):
 @router.post("/cook/day/delivered")
 async def post_delivered(
     body: DeliveredIn,
+    date: dt.date | None = Query(None),
     user: AuthUser = Depends(require_roles("cook")),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     """«Отвёз»: одна поставка на клиента за весь обед (все блюда), выручка = порции × цена клиента."""
-    today = local_today()
+    today = cook_day(user, date)
     items = [i for i in body.items if i.portions > 0]
     if not items:
         raise ServiceError(400, "quantity_required", "Укажите, сколько человек поели")
@@ -335,6 +373,11 @@ async def post_delivered(
         select(Batch).where(Batch.date == today).order_by(Batch.id).with_for_update())).scalars().all())
     if not batches:
         raise ServiceError(400, "nothing_cooked", "Сначала отметьте, сколько приготовили")
+    # Этот день уже записан раньше (из Excel) — второй раз счёт клиенту не выставляем
+    ids = {b.id for b in batches}
+    if any(d.batch_id not in ids for d in (await session.execute(
+            select(ClientDelivery).where(ClientDelivery.date == today))).scalars()):
+        raise ServiceError(400, "day_already_recorded", "За этот день обеды уже записаны")
     states = await batch_states(session, batches)
     want = sum(i.portions for i in items)
     room = min(Decimal(str(states[b.id]["remaining"])) for b in batches)
@@ -364,7 +407,7 @@ async def post_delivered(
             session.add(BatchMovement(batch_id=b.id, kind="client", client_name=c.name, portions=n, cost=costs[b.id],
                                       delivery_id=d.id, date=today, created_by=user.telegram_id))
     await session.commit()
-    return await day_state(session)
+    return await day_state(session, today)
 
 
 class LeftoverIn(BaseModel):
@@ -374,12 +417,13 @@ class LeftoverIn(BaseModel):
 @router.post("/cook/day/leftover")
 async def post_leftover(
     body: LeftoverIn,
+    date: dt.date | None = Query(None),
     user: AuthUser = Depends(require_roles("cook")),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     """«Осталось N порций» — закрываем день. Остаток идёт в списание с причиной «осталось после обеда»,
     а если повар указал меньше, чем по расчёту, разницу съели на кухне."""
-    today = local_today()
+    today = cook_day(user, date)
     batches = list((await session.execute(
         select(Batch).where(Batch.date == today).order_by(Batch.id).with_for_update())).scalars().all())
     if not batches:
@@ -396,17 +440,18 @@ async def post_leftover(
                                           reason="leftover" if kind == "waste" else None,
                                           cost=(cpp * n).quantize(CENT), date=today, created_by=user.telegram_id))
     await session.commit()
-    return await day_state(session)
+    return await day_state(session, today)
 
 
 @router.post("/cook/day/undo")
 async def post_undo(
+    date: dt.date | None = Query(None),
     user: AuthUser = Depends(require_roles("cook")),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
     """Отменить последний шаг: «осталось» → «сколько поели» → «приготовил» (продукты вернутся на склад)
     → «что на обед» (выбор блюд очищается). Защита от ошибок: назад можно дойти до самого начала."""
-    today = local_today()
+    today = cook_day(user, date)
     batches = await _today_batches(session, today)
     if not batches:
         menu = (await session.execute(select(MenuItem).where(MenuItem.date == today))).scalars().all()
@@ -414,7 +459,7 @@ async def post_undo(
             raise ServiceError(400, "nothing_to_undo", "Отменять нечего")
         await session.execute(delete(MenuItem).where(MenuItem.date == today))
         await session.commit()
-        return await day_state(session)
+        return await day_state(session, today)
     ids = [b.id for b in batches]
     moves = await _movements(session, ids)
     rest = [m for m in moves if m.kind in ("staff", "waste")]
@@ -439,7 +484,7 @@ async def post_undo(
         await session.execute(delete(BatchItem).where(BatchItem.batch_id.in_(ids)))
         await session.execute(delete(Batch).where(Batch.id.in_(ids)))
     await session.commit()
-    return await day_state(session)
+    return await day_state(session, today)
 
 
 # ================================================================ «🛒 Закончилось»
