@@ -1005,6 +1005,7 @@
     day_writing_for: "Записываете обед за:", day_back_today: "Вернуться к сегодня",
     day_already: "Уже записано раньше (из Excel): {list}. Их второй раз записывать не нужно — запишите только остальных.", by_recorded: "уже записано",
     err_day_already_recorded: "Эта компания за этот день уже записана раньше",
+    dd_title: "Обед записан!", dd_next: "Записать следующий день: {day}", dd_other: "Выбрать другой день", dd_home: "На главную (сегодня)",
     wd_short_0: "Пн", wd_short_1: "Вт", wd_short_2: "Ср", wd_short_3: "Чт", wd_short_4: "Пт", wd_short_5: "Сб", wd_short_6: "Вс",
   });
   Object.assign(PU.uz, {
@@ -1014,6 +1015,7 @@
     day_writing_for: "Tushlik shu kun uchun yozilmoqda:", day_back_today: "Bugunga qaytish",
     day_already: "Avval yozilgan (Exceldan): {list}. Ularni qayta yozish shart emas — faqat qolganlarini yozing.", by_recorded: "avval yozilgan",
     err_day_already_recorded: "Bu kompaniya shu kun uchun avval yozilgan",
+    dd_title: "Tushlik yozildi!", dd_next: "Keyingi kunni yozish: {day}", dd_other: "Boshqa kunni tanlash", dd_home: "Bosh sahifaga (bugun)",
     wd_short_0: "Du", wd_short_1: "Se", wd_short_2: "Ch", wd_short_3: "Pa", wd_short_4: "Ju", wd_short_5: "Sh", wd_short_6: "Ya",
   });
   Object.assign(PU.en, {
@@ -1023,6 +1025,7 @@
     day_writing_for: "Recording lunch for:", day_back_today: "Back to today",
     day_already: "Already recorded (from Excel): {list}. No need to record them again — record only the others.", by_recorded: "already recorded",
     err_day_already_recorded: "This company was already recorded for this day",
+    dd_title: "Lunch saved!", dd_next: "Record the next day: {day}", dd_other: "Pick another day", dd_home: "Home (today)",
     wd_short_0: "Mon", wd_short_1: "Tue", wd_short_2: "Wed", wd_short_3: "Thu", wd_short_4: "Fri", wd_short_5: "Sat", wd_short_6: "Sun",
   });
   PU.zh = { ...PU.en, pu_title: "采购员", pu_on_hand: "手上现金", tab_buy: "🛒 采购", tab_money: "💵 资金" };

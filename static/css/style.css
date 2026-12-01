@@ -1125,3 +1125,17 @@ th.right, td.right { text-align: right; }
 .cal-day.off { opacity: 0.3; cursor: default; }
 .cal-legend { margin-top: 8px; line-height: 1.5; }
 .deliver-row.locked { opacity: 0.85; background: var(--success-soft); border-radius: 12px; padding: 8px 10px; }
+
+/* ---------- 32. Повар: «✅ Обед записан» ---------- */
+.day-done { padding: 22px 16px; border-color: var(--success); }
+.dd-check { width: 84px; height: 84px; margin: 0 auto 10px; }
+.dd-check svg { width: 100%; height: 100%; }
+.dd-check circle { fill: var(--success-soft); stroke: var(--success); stroke-width: 3; stroke-dasharray: 151; stroke-dashoffset: 151; animation: dd-draw .5s ease-out forwards; }
+.dd-check path { fill: none; stroke: var(--success); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 40; stroke-dashoffset: 40; animation: dd-draw .35s .45s ease-out forwards; }
+@keyframes dd-draw { to { stroke-dashoffset: 0; } }
+.day-done .dd-title { font-size: 24px; font-weight: 800; margin-bottom: 2px; }
+.dd-date { font-size: 16px; color: var(--text-muted); margin-bottom: 10px; }
+.dd-list { text-align: left; margin: 6px 0 8px; }
+.dd-actions { display: grid; gap: 8px; margin-top: 14px; }
+.dd-list .lh-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px dashed var(--border); }
+.steps, .day-pick { scroll-margin-top: 80px; }

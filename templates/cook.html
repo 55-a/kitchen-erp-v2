@@ -478,14 +478,37 @@
             ${state === "active" ? `<div class="step-body">${stepBody(s)}</div>` : ""}
           </div>`;
       }).join("");
-      if (day.step === "done") {
-        html = `<div class="card day-done"><div class="dd-title">${esc(t("day_done"))}</div>
-          <div class="small muted">${esc(t("day_summary", { cooked: fmtQty(day.cooked), given: fmtQty(day.delivered_total), left: fmtQty(day.leftover) }))}</div></div>` + html;
-      }
+      if (day.step === "done") html = doneCard() + html;
       // «Назад» видно всегда, когда есть что отменить, и написано, что именно отменится
       if (day.can_undo) html += `<button type="button" class="btn secondary undo-btn" data-do="undo">↩ ${esc(t("undo_step", { what: t(UNDO_WHAT[day.step]) }))}</button>`;
       $("steps").innerHTML = html;
       updateDeliverTotal();
+    }
+
+    /** Следующий рабочий день (Пн–Пт) после этого, но не позже сегодня — чтобы записывать неделю подряд */
+    function nextWorkday(iso) {
+      const today = cal ? cal.today : App.today();
+      let d = shift(iso, 1);
+      while ([0, 6].includes(new Date(d + "T12:00:00").getDay())) d = shift(d, 1);
+      return d <= today ? d : null;
+    }
+
+    /** Обед закрыт: большая галочка, что записано, и куда дальше */
+    function doneCard() {
+      const ate = [...day.delivered.map((d) => [d.client, d.portions]), ...day.recorded_clients.map((r) => [r.client, r.portions])];
+      const next = day.is_today ? null : nextWorkday(day.date);
+      return `<div class="card day-done">
+        <div class="dd-check" aria-hidden="true"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M14 27l8 8 16-17"/></svg></div>
+        <div class="dd-title">${esc(t("dd_title"))}</div>
+        <div class="dd-date">📅 ${esc(cap(longDate(day.date)))}</div>
+        <div class="dd-list">${ate.map(([c, n]) => `<div class="lh-row"><span>${esc(c)}</span><b>${fmtQty(n)} ${esc(t("people_short"))}</b></div>`).join("")}</div>
+        <div class="small muted">${esc(t("day_summary", { cooked: fmtQty(day.cooked), given: fmtQty(day.delivered_total), left: fmtQty(day.leftover) }))}</div>
+        <div class="dd-actions">
+          ${next ? `<button type="button" class="btn lg" data-go="next" data-date="${next}">➡️ ${esc(t("dd_next", { day: longDate(next) }))}</button>` : ""}
+          <button type="button" class="btn lg secondary" data-go="cal">📅 ${esc(t("dd_other"))}</button>
+          ${day.is_today ? "" : `<button type="button" class="btn lg secondary" data-go="home">🏠 ${esc(t("dd_home"))}</button>`}
+        </div>
+      </div>`;
     }
 
     function updateDeliverTotal() {
@@ -497,6 +520,13 @@
     }
 
     $("steps").addEventListener("click", async (ev) => {
+      const go = ev.target.closest("[data-go]");
+      if (go) {
+        if (go.dataset.go === "next") { confirmedDate = go.dataset.date; return pickDay(go.dataset.date); }
+        if (go.dataset.go === "home") return pickDay(null);
+        openCal(day.date.slice(0, 7));
+        return $("date-btn").scrollIntoView({ behavior: "smooth", block: "start" });
+      }
       const d = ev.target.closest("[data-d]");
       if (d) {
         const input = d.parentElement.querySelector("input");
@@ -534,7 +564,11 @@
     /** Кнопка блокируется на время запроса; ответ сервера — новое состояние дня */
     async function send(btn, fn, okKey, params) {
       btn.disabled = true;
-      try { day = await fn(); renderDay(); if (!$("cal").hidden) openCal(); toast(t(okKey, params)); App.haptic && App.haptic("success"); }
+      try {
+        day = await fn(); renderDay(); if (!$("cal").hidden) openCal(); toast(t(okKey, params));
+        if (day.step === "done") $("steps").scrollIntoView({ behavior: "smooth", block: "start" });   // показать большую галочку
+        App.haptic && App.haptic("success");
+      }
       catch (e) { showError(e); }
       finally { btn.disabled = false; }
     }
