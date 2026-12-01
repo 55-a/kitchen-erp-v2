@@ -1095,3 +1095,32 @@ th.right, td.right { text-align: right; }
 .day-banner.ok { background: var(--success-soft); border: 1px solid var(--success); }
 .day-banner .link-btn { display: block; margin-top: 6px; }
 .sr-only { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* ---------- 31. Повар: дата крупно + календарь месяца ---------- */
+.date-big {
+  width: 100%; display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 14px;
+  border-radius: 16px; border: 2px solid var(--primary); background: var(--primary-soft); color: var(--text);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.date-big.not-today { border-color: var(--warning); background: rgba(245, 158, 11, 0.14); }
+.date-big .db-icon { font-size: 30px; }
+.date-big .db-text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.date-big .db-text b { font-size: 19px; }
+.date-big .db-change { font-size: 14px; color: #c7d2fe; white-space: nowrap; }
+.cal { margin-top: 12px; }
+.cal-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; text-transform: capitalize; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-wd { text-align: center; font-size: 12px; color: var(--text-muted); padding: 2px 0; }
+.cal-wd.we { color: var(--danger); }
+.cal-day {
+  aspect-ratio: 1 / 1.05; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border-radius: 10px; border: 1px solid var(--border); background: rgba(51, 65, 85, 0.35); color: var(--text);
+  font: inherit; font-size: 16px; font-weight: 650; cursor: pointer; padding: 0;
+}
+.cal-day i { font-style: normal; font-size: 11px; line-height: 1; min-height: 11px; }
+.cal-day.done { background: var(--success-soft); border-color: var(--success); }
+.cal-day.started { border-color: var(--warning); }
+.cal-day.today { box-shadow: 0 0 0 2px #c7d2fe inset; }
+.cal-day.sel { background: var(--primary); border-color: var(--primary); color: #fff; }
+.cal-day.off { opacity: 0.3; cursor: default; }
+.cal-legend { margin-top: 8px; line-height: 1.5; }

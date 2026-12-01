@@ -11,7 +11,7 @@
 <body>
   <!--
     Экран повара — максимально просто, две вкладки:
-    🍳 Обед  — полоска дней (сегодня или любой день за месяц назад), кто обедает и сколько готовить (по заявкам клиентов + запас),
+    🍳 Обед  — дата крупно + календарь месяца (любой день за 3 месяца назад), кто обедает и сколько готовить (по заявкам клиентов + запас),
                   дальше 4 шага по очереди: что на обед → приготовил → сколько поели → сколько осталось.
                   Склад повар не ведёт: продукты списываются по рецепту сами.
                   «🛒 Что-то закончилось?» — сообщение закупщику.
@@ -37,12 +37,23 @@
 
     <!-- ===== Сегодня ===== -->
     <section data-panel="today" hidden>
-      <!-- За какой день записываем: сегодня или любой из прошлых (записать неделю) -->
+      <!-- ШАГ 0 — за какой день записываем. Дата крупно; нажал — открылся календарь на весь месяц -->
       <div class="card day-pick">
         <div class="small muted" data-i18n="day_pick_title"></div>
-        <div class="day-strip" id="day-strip"></div>
-        <button type="button" class="btn secondary" id="other-day" style="margin-top:8px;width:100%" data-i18n="day_other"></button>
-        <input type="date" id="day-input" class="sr-only" aria-hidden="true" tabindex="-1">
+        <button type="button" class="date-big" id="date-btn">
+          <span class="db-icon">📅</span>
+          <span class="db-text"><b id="date-text">—</b><span class="small muted" id="date-sub"></span></span>
+          <span class="db-change" data-i18n="day_change"></span>
+        </button>
+        <div id="cal" class="cal" hidden>
+          <div class="cal-nav">
+            <button type="button" class="st-btn" id="cal-prev" aria-label="prev">‹</button>
+            <b id="cal-title"></b>
+            <button type="button" class="st-btn" id="cal-next" aria-label="next">›</button>
+          </div>
+          <div class="cal-grid" id="cal-grid"></div>
+          <div class="small muted cal-legend" data-i18n="cal_legend"></div>
+        </div>
       </div>
       <div id="day-banner"></div>
       <div class="card lunch-head" id="lunch-head"><div class="skeleton block"></div></div>
@@ -280,42 +291,79 @@
 
     // ---------- За какой день записываем ----------
     let selDate = null;                         // null — сегодня; иначе "2026-11-28"
-    let week = [];
+    let cal = null;                             // ответ /api/cook/month для открытого месяца
+    let calMonth = null;                        // "2026-11"
+    let confirmedDate = null;                   // для какого дня повар уже подтвердил дату перед первым шагом
     const dq = () => (selDate ? { date: selDate } : undefined);
-    const longDate = (iso) => {
-      const d = new Date(iso + "T12:00:00");
-      return d.toLocaleDateString(I18N.lang === "uz" ? "uz-UZ" : I18N.lang || "ru", { weekday: "long", day: "numeric", month: "long" });
-    };
+    const locale = () => (I18N.lang === "uz" ? "uz-UZ" : I18N.lang || "ru");
+    const longDate = (iso) => new Date(iso + "T12:00:00").toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long" });
+    const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    const shift = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
     async function loadDay() {
       try { day = await api("/api/cook/day", { query: dq() }); renderDay(); }
       catch (e) { $("lunch-head").innerHTML = `<div class="error-box">${esc(errorText(e))}</div>`; $("steps").innerHTML = ""; }
-      loadWeek();
+      renderDateBtn();
     }
 
-    async function loadWeek() {
-      try { week = await api("/api/cook/week"); } catch (e) { week = []; }
-      const cur = day ? day.date : null;
-      $("day-strip").innerHTML = week.map((w, i) => {
-        const isToday = i === week.length - 1, isYesterday = i === week.length - 2;
-        const done = w.step === "done" || (w.step === "dishes" && w.recorded_before > 0);
-        const started = !done && w.step !== "dishes";
-        const label = isToday ? t("day_today") : isYesterday ? t("day_yesterday") : t("wd_short_" + w.weekday);
-        return `<button type="button" class="day-btn ${w.date === cur ? "active" : ""}" data-date="${w.date}">
-          <span class="d-name">${esc(label)}</span><span class="d-num">${Number(w.date.slice(8))}</span>
-          <span class="d-mark">${done ? "✅" : started ? "⏳" : "·"}</span></button>`;
-      }).join("");
-      const a = $("day-strip").querySelector(".active");
-      if (a) a.scrollIntoView({ inline: "center", block: "nearest" });
+    /** Дата крупно над шагами: «Понедельник, 1 декабря · сегодня» */
+    function renderDateBtn() {
+      if (!day) return;
+      $("date-text").textContent = cap(longDate(day.date));
+      const today = cal ? cal.today : App.today();
+      $("date-sub").textContent = day.date === today ? t("day_today") : day.date === shift(today, -1) ? t("day_yesterday") : "";
+      $("date-btn").classList.toggle("not-today", !day.is_today);
+    }
+
+    async function openCal(month) {
+      calMonth = month || calMonth || (day ? day.date.slice(0, 7) : App.today().slice(0, 7));
+      $("cal").hidden = false;
+      $("cal-title").textContent = cap(new Date(calMonth + "-15T12:00:00").toLocaleDateString(locale(), { month: "long", year: "numeric" })).replace(/\s*г\.?$/, "");
+      $("cal-grid").innerHTML = `<div class="skeleton block" style="grid-column:1/-1"></div>`;
+      try { cal = await api("/api/cook/month", { query: { month: calMonth } }); } catch (e) { showError(e); return; }
+      // Сетка как в обычном календаре: Пн … Вс, все дни месяца
+      const [y, m] = calMonth.split("-").map(Number);
+      const first = new Date(y, m - 1, 1), daysIn = new Date(y, m, 0).getDate();
+      const pad = (first.getDay() + 6) % 7;
+      let html = [0, 1, 2, 3, 4, 5, 6].map((w) => `<div class="cal-wd ${w > 4 ? "we" : ""}">${esc(t("wd_short_" + w))}</div>`).join("");
+      html += "<div></div>".repeat(pad);
+      for (let d = 1; d <= daysIn; d++) {
+        const iso = `${calMonth}-${String(d).padStart(2, "0")}`;
+        const st = cal.days[iso];
+        const off = iso > cal.today || iso < cal.min_date;
+        const cls = ["cal-day", st || "", iso === cal.today ? "today" : "", day && iso === day.date ? "sel" : "", off ? "off" : ""].join(" ");
+        html += `<button type="button" class="${cls}" data-cal="${iso}" ${off ? "disabled" : ""}>
+          <span>${d}</span><i>${st === "done" ? "✅" : st === "started" ? "⏳" : ""}</i></button>`;
+      }
+      $("cal-grid").innerHTML = html;
+      $("cal-prev").disabled = `${calMonth}-01` <= cal.min_date;
+      $("cal-next").disabled = calMonth >= cal.today.slice(0, 7);
+    }
+    function shiftCal(n) {
+      const [y, m] = calMonth.split("-").map(Number);
+      const d = new Date(y, m - 1 + n, 1);
+      openCal(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
     }
 
     function pickDay(iso) {
-      const today = week.length ? week[week.length - 1].date : App.today();
+      const today = cal ? cal.today : App.today();
       selDate = !iso || iso === today ? null : iso;
+      $("cal").hidden = true;
       $("steps").innerHTML = "";
       $("lunch-head").innerHTML = `<div class="skeleton block"></div>`;
       loadDay();
       window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    /** Перед самым первым шагом дня — переспрашиваем дату, чтобы обед не ушёл «за сегодня» по ошибке */
+    async function dateConfirmed() {
+      if (confirmedDate === day.date || day.step !== "dishes" || day.dishes.length) return true;
+      const ok = await confirm(`${esc(t("day_confirm"))}<br><b style="font-size:20px">📅 ${esc(cap(longDate(day.date)))}</b>`,
+        { icon: "📅", okLabel: t("day_confirm_ok"), cancelLabel: t("day_confirm_other"), title: t("day_confirm_title") });
+      if (ok) { confirmedDate = day.date; return true; }
+      openCal(day.date.slice(0, 7));
+      $("date-btn").scrollIntoView({ behavior: "smooth", block: "start" });
+      return false;
     }
 
     /** Жёлтая подсказка: записываем НЕ сегодня; и предупреждение, если день уже записан из Excel */
@@ -331,22 +379,14 @@
       $("day-banner").innerHTML = html;
     }
 
-    $("day-strip").addEventListener("click", (ev) => {
-      const b = ev.target.closest("[data-date]");
-      if (b) pickDay(b.dataset.date);
+    $("date-btn").addEventListener("click", () => ($("cal").hidden ? openCal(day ? day.date.slice(0, 7) : null) : ($("cal").hidden = true)));
+    $("cal-prev").addEventListener("click", () => shiftCal(-1));
+    $("cal-next").addEventListener("click", () => shiftCal(1));
+    $("cal-grid").addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-cal]");
+      if (b && !b.disabled) { confirmedDate = b.dataset.cal; pickDay(b.dataset.cal); }   // выбрал в календаре — уже подтвердил
     });
     $("day-banner").addEventListener("click", (ev) => { if (ev.target.closest("[data-day-today]")) pickDay(null); });
-    $("other-day").addEventListener("click", () => {
-      const inp = $("day-input");
-      const today = week.length ? week[week.length - 1].date : App.today();
-      inp.max = today;
-      const min = new Date(today + "T12:00:00"); min.setDate(min.getDate() - 31);
-      inp.min = min.toISOString().slice(0, 10);
-      inp.value = day ? day.date : today;
-      if (inp.showPicker) { try { inp.showPicker(); return; } catch (e) { /* старые браузеры */ } }
-      inp.click();
-    });
-    $("day-input").addEventListener("change", () => { if ($("day-input").value) pickDay($("day-input").value); });
 
     // ================================================================ Сегодня
     /** Шапка: кто обедает (по заявкам или «как обычно») и сколько готовить */
@@ -490,13 +530,14 @@
     /** Кнопка блокируется на время запроса; ответ сервера — новое состояние дня */
     async function send(btn, fn, okKey, params) {
       btn.disabled = true;
-      try { day = await fn(); renderDay(); loadWeek(); toast(t(okKey, params)); App.haptic && App.haptic("success"); }
+      try { day = await fn(); renderDay(); if (!$("cal").hidden) openCal(); toast(t(okKey, params)); App.haptic && App.haptic("success"); }
       catch (e) { showError(e); }
       finally { btn.disabled = false; }
     }
 
     /** «Что на обед?» — нажать на блюда (можно несколько) */
-    function pickDishes() {
+    async function pickDishes() {
+      if (!(await dateConfirmed())) return;     // сначала дата, потом блюда
       const chosen = new Set(day.dishes.map((d) => d.recipe_id));
       const locked = new Set(day.dishes.filter((d) => d.batch_id).map((d) => d.recipe_id));
       const body = document.createElement("div");

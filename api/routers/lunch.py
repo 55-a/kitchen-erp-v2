@@ -257,14 +257,14 @@ async def day_state(session: AsyncSession, today: dt.date | None = None) -> dict
 
 
 def cook_day(user: AuthUser, day: dt.date | None) -> dt.date:
-    """Какой день записывает повар: по умолчанию сегодня, можно до 31 дня назад (записать прошлую неделю)."""
+    """Какой день записывает повар: по умолчанию сегодня, можно до COOK_DAYS_BACK дней назад (записать прошлые дни)."""
     today = local_today()
     if day is None:
         return today
     if day > today:
         raise ServiceError(400, "date_in_future", "Этот день ещё не наступил")
-    if day < today - dt.timedelta(days=31) and not user.is_owner_account:
-        raise ServiceError(400, "date_too_old", "Больше месяца назад — попросите владельца")
+    if day < today - dt.timedelta(days=COOK_DAYS_BACK) and not user.is_owner_account:
+        raise ServiceError(400, "date_too_old", "Слишком давно — попросите владельца")
     return day
 
 
@@ -277,20 +277,31 @@ async def get_day(
     return await day_state(session, cook_day(user, date))
 
 
-@router.get("/cook/week")
-async def get_week(
+COOK_DAYS_BACK = 92     # сколько дней назад повар может записать обед (календарь показывает всё это время)
+
+
+@router.get("/cook/month")
+async def get_month(
+    month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
     user: AuthUser = Depends(require_roles("cook")),
     session: AsyncSession = Depends(get_session),
-) -> list[dict]:
-    """Последние 8 дней для полоски дат у повара: какой день уже записан (✅), какой начат, какой пустой."""
+) -> dict:
+    """Календарь повара на месяц: какой день записан (✅ есть обеды), какой начат (⏳ блюда/партии без обедов)."""
     today = local_today()
-    out = []
-    for i in range(7, -1, -1):
-        d = today - dt.timedelta(days=i)
-        s = await day_state(session, d)
-        out.append({"date": d.isoformat(), "weekday": d.weekday(), "step": s["step"],
-                    "recorded_before": s["recorded_before"]})
-    return out
+    if month:
+        y, m = (int(x) for x in month.split("-"))
+        start = dt.date(y, m, 1)
+    else:
+        start = today.replace(day=1)
+    end = (start.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    done = set((await session.execute(select(ClientDelivery.date).where(
+        ClientDelivery.date >= start, ClientDelivery.date < end).distinct())).scalars())
+    started = set((await session.execute(select(Batch.date).where(Batch.date >= start, Batch.date < end).distinct())).scalars())
+    started |= set((await session.execute(select(MenuItem.date).where(MenuItem.date >= start, MenuItem.date < end).distinct())).scalars())
+    days = {d.isoformat(): "done" for d in done}
+    days.update({d.isoformat(): "started" for d in started - done})
+    return {"month": start.strftime("%Y-%m"), "today": today.isoformat(),
+            "min_date": (today - dt.timedelta(days=COOK_DAYS_BACK)).isoformat(), "days": days}
 
 
 class DishesIn(BaseModel):

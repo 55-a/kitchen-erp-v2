@@ -999,21 +999,27 @@
   };
   // Повар выбирает день, за который записывает обед
   Object.assign(PU.ru, {
-    day_pick_title: "За какой день записываете? Нажмите на день:", day_other: "📅 Другой день (календарь)",
+    day_pick_title: "За какой день записываете обед?", day_change: "Изменить ▾",
+    cal_legend: "✅ — день записан · ⏳ — начат, не закончен · серые дни выбрать нельзя",
+    day_confirm_title: "Проверьте дату", day_confirm: "Записываете обед за этот день?", day_confirm_ok: "✅ Да, за этот день", day_confirm_other: "📅 Другой день",
     day_writing_for: "Записываете обед за:", day_back_today: "Вернуться к сегодня",
     day_already: "Этот день уже записан раньше ({n} порц.). Записывать снова не нужно — выберите другой день.",
     err_day_already_recorded: "Этот день уже записан раньше — выберите другой день",
     wd_short_0: "Пн", wd_short_1: "Вт", wd_short_2: "Ср", wd_short_3: "Чт", wd_short_4: "Пт", wd_short_5: "Сб", wd_short_6: "Вс",
   });
   Object.assign(PU.uz, {
-    day_pick_title: "Qaysi kun uchun yozyapsiz? Kunni bosing:", day_other: "📅 Boshqa kun (kalendar)",
+    day_pick_title: "Tushlik qaysi kun uchun yoziladi?", day_change: "O'zgartirish ▾",
+    cal_legend: "✅ — kun yozilgan · ⏳ — boshlangan, tugamagan · kulrang kunlarni tanlab bo'lmaydi",
+    day_confirm_title: "Sanani tekshiring", day_confirm: "Tushlik shu kun uchun yozilsinmi?", day_confirm_ok: "✅ Ha, shu kun", day_confirm_other: "📅 Boshqa kun",
     day_writing_for: "Tushlik shu kun uchun yozilmoqda:", day_back_today: "Bugunga qaytish",
     day_already: "Bu kun avval yozilgan ({n} porsiya). Qayta yozish shart emas — boshqa kunni tanlang.",
     err_day_already_recorded: "Bu kun avval yozilgan — boshqa kunni tanlang",
     wd_short_0: "Du", wd_short_1: "Se", wd_short_2: "Ch", wd_short_3: "Pa", wd_short_4: "Ju", wd_short_5: "Sh", wd_short_6: "Ya",
   });
   Object.assign(PU.en, {
-    day_pick_title: "Which day are you recording? Tap a day:", day_other: "📅 Another day (calendar)",
+    day_pick_title: "Which day are you recording lunch for?", day_change: "Change ▾",
+    cal_legend: "✅ — recorded · ⏳ — started, not finished · grey days can’t be picked",
+    day_confirm_title: "Check the date", day_confirm: "Record lunch for this day?", day_confirm_ok: "✅ Yes, this day", day_confirm_other: "📅 Another day",
     day_writing_for: "Recording lunch for:", day_back_today: "Back to today",
     day_already: "This day was already recorded ({n} portions). No need to record it again — pick another day.",
     err_day_already_recorded: "This day was already recorded — pick another day",

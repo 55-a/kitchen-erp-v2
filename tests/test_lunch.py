@@ -224,7 +224,7 @@ async def test_cook_records_past_day(api, db, monkeypatch):
     # Будущее и слишком старое — нельзя
     r = await api.get("/api/cook/day", params={"date": (MON + dt.timedelta(days=1)).isoformat()}, headers=h)
     assert r.status_code == 400 and r.json()["detail"]["code"] == "date_in_future"
-    r = await api.get("/api/cook/day", params={"date": (MON - dt.timedelta(days=40)).isoformat()}, headers=h)
+    r = await api.get("/api/cook/day", params={"date": (MON - dt.timedelta(days=100)).isoformat()}, headers=h)
     assert r.status_code == 400 and r.json()["detail"]["code"] == "date_too_old"
 
 
@@ -241,3 +241,16 @@ async def test_day_from_excel_not_recorded_twice(api, db, monkeypatch):
     await api.post("/api/cook/day/cooked", params=q, json={"portions": 30}, headers=h)
     r = await api.post("/api/cook/day/delivered", params=q, json={"items": [{"client": "NO NAMELA", "portions": 5}]}, headers=h)
     assert r.status_code == 400 and r.json()["detail"]["code"] == "day_already_recorded"
+
+
+async def test_cook_month_calendar(api, db, monkeypatch):
+    set_now(monkeypatch, MON, 9)
+    ids = await recipe_ids(db)
+    h = auth_headers(COOK_ID)
+    await api.put("/api/cook/day/dishes", params={"date": THU.isoformat()}, json={"recipe_ids": [ids["Плов"]]}, headers=h)
+    r = await api.get("/api/cook/month", params={"month": "2026-11"}, headers=h)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["days"]["2026-11-02"] == "done"            # обеды из истории
+    assert d["days"][THU.isoformat()] == "started"      # блюда выбраны, обед не записан
+    assert d["today"] == MON.isoformat() and d["min_date"] < "2026-09-01"

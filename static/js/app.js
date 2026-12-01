@@ -233,14 +233,14 @@
    * Подтверждение действия. Возвращает Promise<boolean>.
    * @param {string} text  вопрос (можно HTML — экранируйте данные через esc)
    */
-  function confirmDialog(text, { title, okLabel, kind = "primary", icon = "❓" } = {}) {
+  function confirmDialog(text, { title, okLabel, cancelLabel, kind = "primary", icon = "❓" } = {}) {
     return new Promise((resolve) => {
       let result = false;
       modal({
         title: title || I18N.t("confirm_title"),
         body: `<div class="confirm-icon">${icon}</div><div class="confirm-text">${text}</div>`,
         actions: [
-          { label: I18N.t("cancel"), kind: "secondary" },
+          { label: cancelLabel || I18N.t("cancel"), kind: "secondary" },
           { label: okLabel || I18N.t("confirm"), kind, onClick: () => { result = true; } },
         ],
         onClose: () => resolve(result),
