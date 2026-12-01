@@ -222,16 +222,23 @@ async def test_regular_client_cannot_list_or_pick_other_clients(client):
     assert r.status_code == 200 and r.json()["client"] == "FOYDALI FOOD GROUP"
 
 
-async def test_stats_csv_export_has_totals_and_clients(client):
-    """CSV-отчёт для кнопки «Экспорт»: итоги, месяцы и клиенты, BOM для Excel."""
-    from api.routers.stats import build_stats_csv
+async def test_stats_excel_report(client):
+    """Отчёт для кнопки «Экспорт»: Excel с листами Итоги, По дням, Закупки и подпись с главными цифрами."""
+    import io
 
-    r = await client.get("/api/stats", headers=auth_headers(OWNER_ID))
-    data = build_stats_csv(r.json())
-    text = data.decode("utf-8")
-    assert text.startswith("\ufeff")
-    assert "Выручка, сум;4500000" in text
-    assert "FOYDALI FOOD GROUP;100;3000000" in text
+    import openpyxl
+
+    from api.database import SessionLocal
+    from api.report_xlsx import build_report
+
+    stats = (await client.get("/api/stats", headers=auth_headers(OWNER_ID))).json()
+    async with SessionLocal() as s:
+        data, name, caption = await build_report(s, stats, None, None)
+    wb = openpyxl.load_workbook(io.BytesIO(data))
+    assert wb.sheetnames == ["📊 Итоги", "📅 По дням", "🛒 Закупки"]
+    cells = [c for row in wb["📊 Итоги"].iter_rows(values_only=True) for c in row if c is not None]
+    assert 4500000 in cells and "FOYDALI FOOD GROUP" in cells
+    assert name.endswith(".xlsx") and "Выручка: <b>4 500 000</b>" in caption
 
 
 async def test_stats_export_forbidden_for_cook(client):
