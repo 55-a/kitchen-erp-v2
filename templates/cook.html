@@ -374,7 +374,8 @@
           <button type="button" class="link-btn" data-day-today>↩ ${esc(t("day_back_today"))}</button></div>`;
       }
       if (day.recorded_before > 0) {
-        html += `<div class="day-banner ok">✅ ${esc(t("day_already", { n: fmtQty(day.recorded_before) }))}</div>`;
+        const list = day.recorded_clients.map((r) => `${r.client} — ${fmtQty(r.portions)}`).join(", ");
+        html += `<div class="day-banner ok">✅ ${esc(t("day_already", { list }))}</div>`;
       }
       $("day-banner").innerHTML = html;
     }
@@ -396,7 +397,7 @@
       const people = day.people.map((p) => `
         <div class="lh-row"><span>${esc(p.client)}</span>
           <span><b>${fmtQty(p.portions)}</b> ${esc(t("people_short"))}
-          <span class="badge ${p.ordered ? "ok" : ""}">${esc(t(p.ordered ? "by_order" : "by_usual"))}</span></span></div>`).join("");
+          <span class="badge ${p.recorded || p.ordered ? "ok" : ""}">${esc(t(p.recorded ? "by_recorded" : p.ordered ? "by_order" : "by_usual"))}</span></span></div>`).join("");
       $("lunch-head").innerHTML = `
         <div class="card-head" style="margin:0 0 6px"><h2>👥 ${esc(t("lunch_people"))}</h2></div>
         ${people || `<p class="small muted">${esc(t("no_people"))}</p>`}
@@ -432,8 +433,11 @@
           <button type="button" class="btn lg success" data-do="cooked">${esc(t("btn_cooked"))}</button>`;
       }
       if (step === "deliver") {
-        const rows = day.people.map((p, i) => `
-          <div class="deliver-row"><div class="grow"><b>${esc(p.client)}</b>
+        const rows = day.people.map((p, i) => p.recorded
+          // Компания уже записана за этот день (из Excel) — цифру не трогаем, второй раз не записываем
+          ? `<div class="deliver-row locked"><div class="grow"><b>${esc(p.client)}</b>
+              <div class="small">✅ ${esc(t("by_recorded"))}: <b>${fmtQty(p.portions)}</b> ${esc(t("people_short"))}</div></div></div>`
+          : `<div class="deliver-row"><div class="grow"><b>${esc(p.client)}</b>
             <div class="small muted">${esc(t(p.ordered ? "by_order" : "by_usual"))}: ${fmtQty(p.portions)}</div></div>
             ${stepper("c" + i, Math.min(p.portions, day.remaining))}</div>`).join("");
         return `<p class="small muted">${esc(t("step_deliver_hint"))}</p>${rows}
@@ -515,7 +519,7 @@
         return send(b, () => api("/api/cook/day/cooked", { json: { portions: n }, query: dq() }), "cooked_ok", { n });
       }
       if (act === "delivered") {
-        const items = day.people.map((p, i) => ({ client: p.client, portions: val("c" + i) }));
+        const items = day.people.map((p, i) => ({ client: p.client, portions: p.recorded ? 0 : val("c" + i) }));
         const n = items.reduce((a, x) => a + x.portions, 0);
         if (!n) return toast(t("quantity_required"), "error");
         if (n > day.remaining) return toast(t("err_not_enough_portions"), "error");

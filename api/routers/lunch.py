@@ -174,20 +174,37 @@ async def _movements(session: AsyncSession, batch_ids: list[int]) -> list[BatchM
         select(BatchMovement).where(BatchMovement.batch_id.in_(batch_ids)).order_by(BatchMovement.id))).scalars().all())
 
 
+async def old_records(session: AsyncSession, day: dt.date) -> dict[str, int]:
+    """Кто из компаний уже записан за этот день раньше, не через шаги повара (из Excel): {компания: порций}."""
+    day_batches = select(Batch.id).where(Batch.date == day)
+    rows = (await session.execute(select(ClientDelivery.client_name, ClientDelivery.portions).where(
+        ClientDelivery.date == day,
+        ClientDelivery.batch_id.is_(None) | ClientDelivery.batch_id.not_in(day_batches)))).all()
+    out: dict[str, int] = defaultdict(int)
+    for name, n in rows:
+        out[name] += int(n or 0)
+    return dict(out)
+
+
 async def day_state(session: AsyncSession, today: dt.date | None = None) -> dict:
     """Всё для экрана «Сегодня» (или выбранного дня): кто обедает, сколько готовить, блюда и текущий шаг."""
     settings = get_settings()
     today = today or local_today()
     orders = await _orders_for(session, today)
+    # Обеды этого дня, записанные раньше без экрана повара (перенос из Excel): по компаниям.
+    # Таких компаний второй раз не записываем, а остальных — можно (например, NO NAMELA есть, FOYDALI нет).
+    old = await old_records(session, today)
     people = []
     for c in (await session.execute(select(Client).order_by(Client.name))).scalars().all():
-        if c.name in orders:
-            people.append({"client": c.name, "portions": orders[c.name], "ordered": True})
+        if c.name in old:
+            people.append({"client": c.name, "portions": old[c.name], "ordered": False, "recorded": True})
+        elif c.name in orders:
+            people.append({"client": c.name, "portions": orders[c.name], "ordered": True, "recorded": False})
         else:
             usual = await usual_portions(session, c.name)
             if usual:
-                people.append({"client": c.name, "portions": usual, "ordered": False})
-    total = sum(p["portions"] for p in people)
+                people.append({"client": c.name, "portions": usual, "ordered": False, "recorded": False})
+    total = sum(p["portions"] for p in people if not p["recorded"])   # записанные раньше уже посчитаны
     to_cook = math.ceil(total * (100 + settings.lunch_buffer_pct) / 100) if total else 0
 
     menu = (await session.execute(select(MenuItem).where(MenuItem.date == today).order_by(MenuItem.id))).scalars().all()
@@ -232,15 +249,12 @@ async def day_state(session: AsyncSession, today: dt.date | None = None) -> dict
         step = "leftover"
     else:
         step = "done"
-    # Обеды этого дня, записанные раньше без экрана повара (перенос из Excel) — чтобы не записать второй раз
-    batch_ids = {b.id for b in batches}
-    old = [d for d in (await session.execute(select(ClientDelivery).where(ClientDelivery.date == today))).scalars()
-           if d.batch_id not in batch_ids]
     return {
         "date": today.isoformat(),
         "weekday": today.weekday(),
         "is_today": today == local_today(),
-        "recorded_before": sum(int(d.portions or 0) for d in old),
+        "recorded_before": sum(old.values()),
+        "recorded_clients": [{"client": k, "portions": v} for k, v in sorted(old.items())],
         "people": people,
         "people_total": total,
         "buffer_pct": settings.lunch_buffer_pct,
@@ -384,11 +398,11 @@ async def post_delivered(
         select(Batch).where(Batch.date == today).order_by(Batch.id).with_for_update())).scalars().all())
     if not batches:
         raise ServiceError(400, "nothing_cooked", "Сначала отметьте, сколько приготовили")
-    # Этот день уже записан раньше (из Excel) — второй раз счёт клиенту не выставляем
-    ids = {b.id for b in batches}
-    if any(d.batch_id not in ids for d in (await session.execute(
-            select(ClientDelivery).where(ClientDelivery.date == today))).scalars()):
-        raise ServiceError(400, "day_already_recorded", "За этот день обеды уже записаны")
+    # Компания уже записана за этот день раньше (из Excel) — второй раз счёт ей не выставляем
+    old = await old_records(session, today)
+    twice = sorted({i.client for i in items if i.client in old})
+    if twice:
+        raise ServiceError(400, "day_already_recorded", "Эта компания за этот день уже записана", {"clients": twice})
     states = await batch_states(session, batches)
     want = sum(i.portions for i in items)
     room = min(Decimal(str(states[b.id]["remaining"])) for b in batches)

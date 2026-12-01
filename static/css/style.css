@@ -1124,3 +1124,4 @@ th.right, td.right { text-align: right; }
 .cal-day.sel { background: var(--primary); border-color: var(--primary); color: #fff; }
 .cal-day.off { opacity: 0.3; cursor: default; }
 .cal-legend { margin-top: 8px; line-height: 1.5; }
+.deliver-row.locked { opacity: 0.85; background: var(--success-soft); border-radius: 12px; padding: 8px 10px; }

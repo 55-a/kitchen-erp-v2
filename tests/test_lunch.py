@@ -254,3 +254,33 @@ async def test_cook_month_calendar(api, db, monkeypatch):
     assert d["days"]["2026-11-02"] == "done"            # обеды из истории
     assert d["days"][THU.isoformat()] == "started"      # блюда выбраны, обед не записан
     assert d["today"] == MON.isoformat() and d["min_date"] < "2026-09-01"
+
+
+async def test_one_company_from_excel_other_can_be_added(api, db, monkeypatch):
+    """09.11: в Excel есть только NO NAMELA (15 порций плова) — FOYDALI за этот день можно дописать."""
+    day9 = dt.date(2026, 11, 9)
+    async with db() as s:
+        s.add(ClientDelivery(client_name="NO NAMELA", dish_name="Плов + булочка", portions=15,
+                             amount=Decimal("450000"), cost=0, date=day9))
+        await s.commit()
+    set_now(monkeypatch, day9 + dt.timedelta(days=5), 9)
+    ids = await recipe_ids(db)
+    h = auth_headers(COOK_ID)
+    q = {"date": day9.isoformat()}
+    day = (await api.get("/api/cook/day", params=q, headers=h)).json()
+    people = {p["client"]: (p["portions"], p["recorded"]) for p in day["people"]}
+    assert people["NO NAMELA"] == (15, True) and people["FOYDALI FOOD GROUP"][1] is False
+    assert day["recorded_clients"] == [{"client": "NO NAMELA", "portions": 15}]
+    assert day["people_total"] == people["FOYDALI FOOD GROUP"][0]      # готовить только на тех, кого ещё нет
+
+    await api.put("/api/cook/day/dishes", params=q, json={"recipe_ids": [ids["Плов"]]}, headers=h)
+    await api.post("/api/cook/day/cooked", params=q, json={"portions": 5}, headers=h)
+    r = await api.post("/api/cook/day/delivered", params=q, headers=h,
+                       json={"items": [{"client": "NO NAMELA", "portions": 2}, {"client": "FOYDALI FOOD GROUP", "portions": 3}]})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "day_already_recorded"
+    r = await api.post("/api/cook/day/delivered", params=q, headers=h,
+                       json={"items": [{"client": "NO NAMELA", "portions": 0}, {"client": "FOYDALI FOOD GROUP", "portions": 3}]})
+    assert r.status_code == 200, r.text
+    async with db() as s:
+        rows = (await s.execute(select(ClientDelivery).where(ClientDelivery.date == day9))).scalars().all()
+    assert sorted((d.client_name, d.portions) for d in rows) == [("FOYDALI FOOD GROUP", 3), ("NO NAMELA", 15)]

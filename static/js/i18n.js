@@ -777,14 +777,14 @@
   const UI6 = {
     ru: {
       tab_today: "🍳 Обед", tab_recipes: "📖 Рецепты", recipes_title: "Рецепты", qa_new_recipe: "Новый рецепт",
-      lunch_people: "Кто обедает", people_short: "чел.", by_order: "заявка", by_usual: "обычно",
+      lunch_people: "Кто обедает", people_short: "чел.", by_order: "заявка", by_usual: "примерно",
       to_cook: "Готовить", to_cook_hint: "{n} чел. + запас {p}%", no_people: "Заявок нет — количество людей неизвестно",
       step_n: "Шаг {n}",
       step_dishes: "Что на обед?", step_dishes_hint: "Выберите блюда из рецептов (обычно 1–2)",
       btn_choose_dishes: "🍽 Выбрать блюда", btn_change_dishes: "✏️ Поменять", dishes_pick_hint: "Нажмите на блюда, которые готовите",
       step_cook: "Сколько порций приготовили?", step_cook_hint: "Продукты спишутся по рецепту сами — ничего считать не надо",
       btn_cooked: "✅ Приготовил",
-      step_deliver: "Сколько человек поели?", step_deliver_hint: "Цифры уже стоят по заявкам. Если пришло больше или меньше — поправьте",
+      step_deliver: "Сколько человек поели?", step_deliver_hint: "Цифры подставлены примерно (по заявке или как обычно). Поставьте кнопками − и +, сколько человек реально поело",
       btn_delivered: "🍽 Записать, сколько поели",
       step_left: "Сколько порций осталось?", step_left_hint: "Посчитайте, что осталось после обеда. Ничего не осталось — поставьте 0",
       btn_left_save: "✅ Записать",
@@ -813,14 +813,14 @@
     },
     en: {
       tab_today: "🍳 Lunch", tab_recipes: "📖 Recipes", recipes_title: "Recipes", qa_new_recipe: "New recipe",
-      lunch_people: "Who eats", people_short: "ppl", by_order: "ordered", by_usual: "usual",
+      lunch_people: "Who eats", people_short: "ppl", by_order: "ordered", by_usual: "approx.",
       to_cook: "Cook", to_cook_hint: "{n} people + {p}% extra", no_people: "No orders — number of people unknown",
       step_n: "Step {n}",
       step_dishes: "What's for lunch?", step_dishes_hint: "Pick dishes from the recipes (usually 1–2)",
       btn_choose_dishes: "🍽 Pick dishes", btn_change_dishes: "✏️ Change", dishes_pick_hint: "Tap the dishes you cook",
       step_cook: "How many portions did you cook?", step_cook_hint: "Ingredients are written off by the recipe automatically",
       btn_cooked: "✅ Cooked",
-      step_deliver: "How many people ate?", step_deliver_hint: "Numbers come from the orders. Correct them if it was different",
+      step_deliver: "How many people ate?", step_deliver_hint: "Numbers are approximate (order or usual). Use − and + to set how many people actually ate",
       btn_delivered: "🍽 Save who ate",
       step_left: "How many portions are left?", step_left_hint: "Count what is left after lunch. Nothing left — enter 0",
       btn_left_save: "✅ Save",
@@ -849,14 +849,14 @@
     },
     uz: {
       tab_today: "🍳 Tushlik", tab_recipes: "📖 Retseptlar", recipes_title: "Retseptlar", qa_new_recipe: "Yangi retsept",
-      lunch_people: "Kim tushlik qiladi", people_short: "kishi", by_order: "buyurtma", by_usual: "odatdagidek",
+      lunch_people: "Kim tushlik qiladi", people_short: "kishi", by_order: "buyurtma", by_usual: "taxminan",
       to_cook: "Tayyorlash", to_cook_hint: "{n} kishi + {p}% zaxira", no_people: "Buyurtma yo'q — odamlar soni noma'lum",
       step_n: "{n}-qadam",
       step_dishes: "Tushlikka nima?", step_dishes_hint: "Retseptlardan taom tanlang (odatda 1–2 ta)",
       btn_choose_dishes: "🍽 Taom tanlash", btn_change_dishes: "✏️ O'zgartirish", dishes_pick_hint: "Tayyorlaydigan taomlarni bosing",
       step_cook: "Necha porsiya tayyorladingiz?", step_cook_hint: "Mahsulotlar retsept bo'yicha o'zi hisobdan chiqadi — hech narsa sanash shart emas",
       btn_cooked: "✅ Tayyorladim",
-      step_deliver: "Necha kishi ovqatlandi?", step_deliver_hint: "Raqamlar buyurtmalardan qo'yilgan. Boshqacha bo'lsa — to'g'rilang",
+      step_deliver: "Necha kishi ovqatlandi?", step_deliver_hint: "Raqamlar taxminan qo'yilgan (buyurtma yoki odatdagidek). − va + bilan haqiqatda necha kishi yeganini qo'ying",
       btn_delivered: "🍽 Necha kishi yegani yozish",
       step_left: "Necha porsiya qoldi?", step_left_hint: "Tushlikdan keyin qolganini sanang. Hech narsa qolmasa — 0 qo'ying",
       btn_left_save: "✅ Yozish",
@@ -1003,8 +1003,8 @@
     cal_legend: "✅ — день записан · ⏳ — начат, не закончен · серые дни выбрать нельзя",
     day_confirm_title: "Проверьте дату", day_confirm: "Записываете обед за этот день?", day_confirm_ok: "✅ Да, за этот день", day_confirm_other: "📅 Другой день",
     day_writing_for: "Записываете обед за:", day_back_today: "Вернуться к сегодня",
-    day_already: "Этот день уже записан раньше ({n} порц.). Записывать снова не нужно — выберите другой день.",
-    err_day_already_recorded: "Этот день уже записан раньше — выберите другой день",
+    day_already: "Уже записано раньше (из Excel): {list}. Их второй раз записывать не нужно — запишите только остальных.", by_recorded: "уже записано",
+    err_day_already_recorded: "Эта компания за этот день уже записана раньше",
     wd_short_0: "Пн", wd_short_1: "Вт", wd_short_2: "Ср", wd_short_3: "Чт", wd_short_4: "Пт", wd_short_5: "Сб", wd_short_6: "Вс",
   });
   Object.assign(PU.uz, {
@@ -1012,8 +1012,8 @@
     cal_legend: "✅ — kun yozilgan · ⏳ — boshlangan, tugamagan · kulrang kunlarni tanlab bo'lmaydi",
     day_confirm_title: "Sanani tekshiring", day_confirm: "Tushlik shu kun uchun yozilsinmi?", day_confirm_ok: "✅ Ha, shu kun", day_confirm_other: "📅 Boshqa kun",
     day_writing_for: "Tushlik shu kun uchun yozilmoqda:", day_back_today: "Bugunga qaytish",
-    day_already: "Bu kun avval yozilgan ({n} porsiya). Qayta yozish shart emas — boshqa kunni tanlang.",
-    err_day_already_recorded: "Bu kun avval yozilgan — boshqa kunni tanlang",
+    day_already: "Avval yozilgan (Exceldan): {list}. Ularni qayta yozish shart emas — faqat qolganlarini yozing.", by_recorded: "avval yozilgan",
+    err_day_already_recorded: "Bu kompaniya shu kun uchun avval yozilgan",
     wd_short_0: "Du", wd_short_1: "Se", wd_short_2: "Ch", wd_short_3: "Pa", wd_short_4: "Ju", wd_short_5: "Sh", wd_short_6: "Ya",
   });
   Object.assign(PU.en, {
@@ -1021,8 +1021,8 @@
     cal_legend: "✅ — recorded · ⏳ — started, not finished · grey days can’t be picked",
     day_confirm_title: "Check the date", day_confirm: "Record lunch for this day?", day_confirm_ok: "✅ Yes, this day", day_confirm_other: "📅 Another day",
     day_writing_for: "Recording lunch for:", day_back_today: "Back to today",
-    day_already: "This day was already recorded ({n} portions). No need to record it again — pick another day.",
-    err_day_already_recorded: "This day was already recorded — pick another day",
+    day_already: "Already recorded (from Excel): {list}. No need to record them again — record only the others.", by_recorded: "already recorded",
+    err_day_already_recorded: "This company was already recorded for this day",
     wd_short_0: "Mon", wd_short_1: "Tue", wd_short_2: "Wed", wd_short_3: "Thu", wd_short_4: "Fri", wd_short_5: "Sat", wd_short_6: "Sun",
   });
   PU.zh = { ...PU.en, pu_title: "采购员", pu_on_hand: "手上现金", tab_buy: "🛒 采购", tab_money: "💵 资金" };
