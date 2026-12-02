@@ -340,3 +340,55 @@ async def test_fresh_start_cook_records_dec_1(api, db, monkeypatch):
     # После этого снова видно «примерно» по реальным обедам декабря
     day2 = (await api.get("/api/cook/day", params={"date": "2026-12-02"}, headers=h)).json()
     assert {p["client"]: p["portions"] for p in day2["people"]} == {"FOYDALI FOOD GROUP": 5, "NO NAMELA": 18}
+
+
+# ------------------------------------------------------------------ Обычный обед и комбо
+
+async def test_regular_and_combo(api, db, monkeypatch):
+    """Повар записывает обычных и комбо отдельно — счёт по двум ценам компании."""
+    set_now(monkeypatch, MON, 9)
+    ids = await recipe_ids(db)
+    h, ho = auth_headers(COOK_ID), auth_headers(OWNER_ID)
+    q = {"date": THU.isoformat()}
+    await api.put("/api/cook/day/dishes", params=q, json={"recipe_ids": [ids["Плов"]]}, headers=h)
+    await api.post("/api/cook/day/cooked", params=q, json={"portions": 30}, headers=h)
+
+    # Цены комбо ещё нет — комбо записать нельзя
+    items = [{"client": "NO NAMELA", "portions": 10, "combo": 5}]
+    r = await api.post("/api/cook/day/delivered", params=q, json={"items": items}, headers=h)
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "no_combo_price"
+
+    # Владелец ставит 33 000 и комбо 45 000
+    r = await api.put("/api/clients/price", json={"client": "NO NAMELA", "price": 33000, "combo_price": 45000}, headers=ho)
+    assert r.status_code == 200 and r.json()["combo_price"] == 45000
+    # Старый экран без поля комбо цену комбо не стирает
+    await api.put("/api/clients/price", json={"client": "NO NAMELA", "price": 33000}, headers=ho)
+    prices = {p["client"]: p for p in (await api.get("/api/clients/prices", headers=ho)).json()}
+    assert prices["NO NAMELA"]["combo_price"] == 45000 and prices["FOYDALI FOOD GROUP"]["combo_price"] == 0
+
+    day = (await api.post("/api/cook/day/delivered", params=q, json={"items": items}, headers=h)).json()
+    assert day["delivered_total"] == 15 and day["remaining"] == 15
+    assert day["delivered"] == [{"client": "NO NAMELA", "portions": 15, "combo": 5}]
+    async with db() as s:
+        d = (await s.execute(select(ClientDelivery).where(ClientDelivery.date == THU))).scalar_one()
+    assert (d.portions, d.combo_portions, d.amount) == (15, 5, Decimal("555000"))   # 10 × 33 000 + 5 × 45 000
+
+
+async def test_only_combo_without_regular_price(api, db, monkeypatch):
+    """Только комбо — обычная цена не нужна."""
+    set_now(monkeypatch, MON, 9)
+    ids = await recipe_ids(db)
+    h = auth_headers(COOK_ID)
+    async with db() as s:
+        c = (await s.execute(select(Client).where(Client.name == "FOYDALI FOOD GROUP"))).scalar_one()
+        c.combo_price = Decimal("45000")
+        await s.commit()
+    q = {"date": FRI.isoformat()}
+    await api.put("/api/cook/day/dishes", params=q, json={"recipe_ids": [ids["Плов"]]}, headers=h)
+    await api.post("/api/cook/day/cooked", params=q, json={"portions": 10}, headers=h)
+    r = await api.post("/api/cook/day/delivered", params=q, headers=h,
+                       json={"items": [{"client": "FOYDALI FOOD GROUP", "portions": 0, "combo": 3}]})
+    assert r.status_code == 200, r.text
+    async with db() as s:
+        d = (await s.execute(select(ClientDelivery).where(ClientDelivery.date == FRI))).scalar_one()
+    assert (d.portions, d.combo_portions, d.amount) == (3, 3, Decimal("135000"))

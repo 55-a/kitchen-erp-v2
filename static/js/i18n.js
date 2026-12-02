@@ -1028,6 +1028,19 @@
     dd_title: "Lunch saved!", dd_next: "Record the next day: {day}", dd_other: "Pick another day", dd_home: "Home (today)",
     wd_short_0: "Mon", wd_short_1: "Tue", wd_short_2: "Wed", wd_short_3: "Thu", wd_short_4: "Fri", wd_short_5: "Sat", wd_short_6: "Sun",
   });
+  // Обычный обед и комбо (суп + второе + салат + хлеб)
+  Object.assign(PU.ru, {
+    lunch_regular: "Обычный", lunch_combo: "Комбо", client_combo_price: "Цена комбо",
+    err_no_combo_price: "У компании не задана цена комбо — попросите владельца",
+  });
+  Object.assign(PU.uz, {
+    lunch_regular: "Oddiy", lunch_combo: "Kombo", client_combo_price: "Kombo narxi",
+    err_no_combo_price: "Kompaniyada kombo narxi yo'q — egasidan so'rang",
+  });
+  Object.assign(PU.en, {
+    lunch_regular: "Regular", lunch_combo: "Combo", client_combo_price: "Combo price",
+    err_no_combo_price: "The company has no combo price — ask the owner",
+  });
   PU.zh = { ...PU.en, pu_title: "采购员", pu_on_hand: "手上现金", tab_buy: "🛒 采购", tab_money: "💵 资金" };
   Object.keys(PU).forEach((code) => { if (DICT[code]) Object.assign(DICT[code], PU[code]); });
 

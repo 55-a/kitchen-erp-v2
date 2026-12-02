@@ -284,6 +284,8 @@ async def kitchen_today(
 class PriceIn(BaseModel):
     client: str = Field(min_length=1, max_length=255)
     price: Decimal = Field(ge=0)
+    # Цена комбо: не передали — не трогаем, 0 — убрать
+    combo_price: Decimal | None = Field(None, ge=0)
 
 
 @router.put("/clients/price")
@@ -296,8 +298,11 @@ async def set_client_price(
     if c is None:
         raise ServiceError(400, "client_not_found", "Клиент не найден")
     c.price_per_portion = body.price or None
+    if body.combo_price is not None:
+        c.combo_price = body.combo_price or None
     await session.commit()
-    return {"client": c.name, "price": money(await client_price(session, c) or 0)}
+    return {"client": c.name, "price": money(await client_price(session, c) or 0),
+            "combo_price": money(c.combo_price or 0)}
 
 
 @router.get("/clients/prices")
@@ -307,7 +312,7 @@ async def client_prices(
 ) -> list[dict]:
     clients = (await session.execute(select(Client).order_by(Client.name))).scalars().all()
     return [{"client": c.name, "price": money(await client_price(session, c) or 0),
-             "manual": bool(c.price_per_portion)} for c in clients]
+             "manual": bool(c.price_per_portion), "combo_price": money(c.combo_price or 0)} for c in clients]
 
 
 # ================================================================ Меню на неделю

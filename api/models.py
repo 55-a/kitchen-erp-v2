@@ -58,6 +58,8 @@ class Client(Base):
     telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True)
     # Цена порции по договору — для раздачи из партии. Пусто — берётся из последних поставок
     price_per_portion: Mapped[Decimal | None] = mapped_column(Money)
+    # Цена комбо (суп + второе + салат + хлеб). Пусто — комбо этому клиенту не записываем
+    combo_price: Mapped[Decimal | None] = mapped_column(Money)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -117,6 +119,8 @@ class ClientDelivery(Base):
     client_name: Mapped[str] = mapped_column(String(255), index=True)
     dish_name: Mapped[str] = mapped_column(String(255))
     portions: Mapped[int] = mapped_column(Integer, default=0)
+    # Сколько из portions — комбо (остальные — обычный обед)
+    combo_portions: Mapped[int] = mapped_column(Integer, default=0)
     amount: Mapped[Decimal] = mapped_column(Money, default=Decimal("0"))  # выручка
     cost: Mapped[Decimal] = mapped_column(Money, default=Decimal("0"))  # себестоимость
     date: Mapped[dt.date] = mapped_column(Date, index=True)

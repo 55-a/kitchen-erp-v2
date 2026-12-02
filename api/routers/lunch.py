@@ -236,6 +236,12 @@ async def day_state(session: AsyncSession, today: dt.date | None = None) -> dict
             delivered[mv.client_name or "—"] += float(mv.portions)
         elif mv.kind == "waste" and mv.reason == "leftover":
             leftover += float(mv.portions)
+    combos: dict[str, int] = defaultdict(int)
+    if lead is not None:
+        for name, cp in (await session.execute(
+                select(ClientDelivery.client_name, ClientDelivery.combo_portions)
+                .where(ClientDelivery.batch_id == lead))).all():
+            combos[name] += int(cp or 0)
     remaining = max((states[b.id]["remaining"] for b in batches), default=0.0)
     cooked = max((states[b.id]["yield"] for b in batches), default=0.0)
 
@@ -261,7 +267,7 @@ async def day_state(session: AsyncSession, today: dt.date | None = None) -> dict
         "to_cook": to_cook,
         "dishes": dishes,
         "cooked": cooked,
-        "delivered": [{"client": k, "portions": v} for k, v in delivered.items()],
+        "delivered": [{"client": k, "portions": v, "combo": combos.get(k, 0)} for k, v in delivered.items()],
         "delivered_total": sum(delivered.values()),
         "remaining": remaining,
         "leftover": leftover,
@@ -375,7 +381,8 @@ async def post_cooked(
 
 class DeliveredItem(BaseModel):
     client: str = Field(min_length=1, max_length=255)
-    portions: int = Field(ge=0, le=5000)
+    portions: int = Field(ge=0, le=5000)   # обычный обед
+    combo: int = Field(0, ge=0, le=5000)   # комбо (суп + второе + салат + хлеб)
 
 
 class DeliveredIn(BaseModel):
@@ -389,9 +396,10 @@ async def post_delivered(
     user: AuthUser = Depends(require_roles("cook")),
     session: AsyncSession = Depends(get_session),
 ) -> dict:
-    """«Отвёз»: одна поставка на клиента за весь обед (все блюда), выручка = порции × цена клиента."""
+    """«Сколько поели»: одна запись на компанию за весь обед.
+    Выручка = обычные × цена клиента + комбо × цена комбо клиента."""
     today = cook_day(user, date)
-    items = [i for i in body.items if i.portions > 0]
+    items = [i for i in body.items if i.portions + i.combo > 0]
     if not items:
         raise ServiceError(400, "quantity_required", "Укажите, сколько человек поели")
     batches = list((await session.execute(
@@ -404,7 +412,7 @@ async def post_delivered(
     if twice:
         raise ServiceError(400, "day_already_recorded", "Эта компания за этот день уже записана", {"clients": twice})
     states = await batch_states(session, batches)
-    want = sum(i.portions for i in items)
+    want = sum(i.portions + i.combo for i in items)
     room = min(Decimal(str(states[b.id]["remaining"])) for b in batches)
     if want > room:
         raise ServiceError(400, "not_enough_portions", "Отвезли больше, чем приготовили",
@@ -417,14 +425,19 @@ async def post_delivered(
     dish = " + ".join(b.recipe.name for b in batches if b.recipe) or "—"
     for item in items:
         c = clients[item.client]
-        price = await client_price(session, c)
-        if not price:
+        price = await client_price(session, c) if item.portions else Decimal("0")
+        if item.portions and not price:
             raise ServiceError(400, "no_client_price", "У клиента не задана цена порции — попросите владельца",
                                {"client": c.name})
-        n = Decimal(item.portions)
+        if item.combo and not c.combo_price:
+            raise ServiceError(400, "no_combo_price", "У клиента не задана цена комбо — попросите владельца",
+                               {"client": c.name})
+        amount = price * item.portions + Decimal(c.combo_price or 0) * item.combo
+        n = Decimal(item.portions + item.combo)
         costs = {b.id: (cost_per_portion(b) * n).quantize(CENT) for b in batches}
-        d = ClientDelivery(client_name=c.name, dish_name=dish[:255], portions=item.portions,
-                           amount=(price * n).quantize(CENT), cost=sum(costs.values(), Decimal("0")),
+        d = ClientDelivery(client_name=c.name, dish_name=dish[:255], portions=item.portions + item.combo,
+                           combo_portions=item.combo,
+                           amount=amount.quantize(CENT), cost=sum(costs.values(), Decimal("0")),
                            date=today, batch_id=batches[0].id, created_by=user.telegram_id)
         session.add(d)
         await session.flush()

@@ -437,10 +437,13 @@
           // Компания уже записана за этот день (из Excel) — цифру не трогаем, второй раз не записываем
           ? `<div class="deliver-row locked"><div class="grow"><b>${esc(p.client)}</b>
               <div class="small">✅ ${esc(t("by_recorded"))}: <b>${fmtQty(p.portions)}</b> ${esc(t("people_short"))}</div></div></div>`
-          : `<div class="deliver-row"><div class="grow"><b>${esc(p.client)}</b>
+          : `<div class="deliver-row combo-row"><div class="grow"><b>${esc(p.client)}</b>
             <div class="small muted">${p.portions || p.ordered
               ? `${esc(t(p.ordered ? "by_order" : "by_usual"))}: ${fmtQty(p.portions)}` : esc(t("by_none_hint"))}</div></div>
-            ${stepper("c" + i, Math.min(p.portions, day.remaining))}</div>`).join("");
+            <div class="combo-pair">
+              <label class="combo-cell"><span>🍛 ${esc(t("lunch_regular"))}</span>${stepper("c" + i, Math.min(p.portions, day.remaining))}</label>
+              <label class="combo-cell"><span>🍲 ${esc(t("lunch_combo"))}</span>${stepper("k" + i, 0)}</label>
+            </div></div>`).join("");
         return `<p class="small muted">${esc(t("step_deliver_hint"))}</p>${rows}
           <div class="total-line">${esc(t("total"))}: <b data-role="dtotal">—</b> / ${fmtQty(day.cooked)}</div>
           <button type="button" class="btn lg success" data-do="delivered">${esc(t("btn_delivered"))}</button>`;
@@ -457,7 +460,9 @@
     function stepDone(step) {
       if (step === "dishes") return day.dishes.map((d) => esc(d.recipe)).join(" + ");
       if (step === "cook") return `${fmtQty(day.cooked)} ${esc(t("portions_short"))}`;
-      if (step === "deliver") return day.delivered.map((d) => `${esc(d.client)}: ${fmtQty(d.portions)}`).join(" · ");
+      if (step === "deliver") return day.delivered.map((d) => d.combo
+        ? `${esc(d.client)}: 🍛 ${fmtQty(d.portions - d.combo)} + 🍲 ${fmtQty(d.combo)} ${esc(t("lunch_combo").toLowerCase())}`
+        : `${esc(d.client)}: ${fmtQty(d.portions)}`).join(" · ");
       if (step === "leftover") return `${fmtQty(day.leftover)} ${esc(t("portions_short"))}`;
       return "";
     }
@@ -515,7 +520,8 @@
     function updateDeliverTotal() {
       const el = $("steps").querySelector('[data-role="dtotal"]');
       if (!el) return;
-      const sum = day.people.reduce((a, _, i) => a + (parseFloat(($("steps").querySelector(`[name="c${i}"]`) || {}).value) || 0), 0);
+      const num = (name) => parseFloat(($("steps").querySelector(`[name="${name}"]`) || {}).value) || 0;
+      const sum = day.people.reduce((a, _, i) => a + num("c" + i) + num("k" + i), 0);
       el.textContent = fmtQty(sum);
       el.className = sum > day.remaining ? "danger" : "";
     }
@@ -550,8 +556,9 @@
         return send(b, () => api("/api/cook/day/cooked", { json: { portions: n }, query: dq() }), "cooked_ok", { n });
       }
       if (act === "delivered") {
-        const items = day.people.map((p, i) => ({ client: p.client, portions: p.recorded ? 0 : val("c" + i) }));
-        const n = items.reduce((a, x) => a + x.portions, 0);
+        const items = day.people.map((p, i) => ({ client: p.client, portions: p.recorded ? 0 : val("c" + i),
+                                                    combo: p.recorded ? 0 : val("k" + i) }));
+        const n = items.reduce((a, x) => a + x.portions + x.combo, 0);
         if (!n) return toast(t("quantity_required"), "error");
         if (n > day.remaining) return toast(t("err_not_enough_portions"), "error");
         return send(b, () => api("/api/cook/day/delivered", { json: { items }, query: dq() }), "delivered_ok", { n });

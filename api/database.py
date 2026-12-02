@@ -88,8 +88,8 @@ NEW_COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("archived", "BOOLEAN DEFAULT FALSE"),
     ],
     "batches": [("recipe_version", "INTEGER"), ("expires_at", "TIMESTAMP WITH TIME ZONE")],
-    "clients": [("price_per_portion", "NUMERIC(16, 2)")],
-    "client_deliveries": [("batch_id", "INTEGER"), ("created_by", "BIGINT")],
+    "clients": [("price_per_portion", "NUMERIC(16, 2)"), ("combo_price", "NUMERIC(16, 2)")],
+    "client_deliveries": [("batch_id", "INTEGER"), ("created_by", "BIGINT"), ("combo_portions", "INTEGER DEFAULT 0")],
 }
 
 

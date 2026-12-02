@@ -541,7 +541,9 @@
           </div>
           <div class="small muted">${esc(t("explain_client_debt", { charged: fmtMoney(inv.charged), paid: fmtMoney(inv.paid), debt: fmtMoney(inv.debt) }))}</div>
           <div class="price-row"><label>💰 ${esc(t("client_price"))}</label>
-            <input type="number" inputmode="numeric" min="0" step="any" data-role="price" placeholder="—">
+            <input type="number" inputmode="numeric" min="0" step="any" data-role="price" placeholder="—"></div>
+          <div class="price-row"><label>🍲 ${esc(t("client_combo_price"))}</label>
+            <input type="number" inputmode="numeric" min="0" step="any" data-role="combo" placeholder="—">
             <button type="button" class="btn secondary auto" data-role="price-save">${esc(t("save"))}</button></div>
           <div class="small muted" style="margin-top:-6px">${esc(t("client_price_hint"))}</div>
           <div class="tabs" style="position:static">
@@ -553,14 +555,18 @@
         // Цена порции клиента: по ней считается выручка при раздаче поваром из партии
         api("/api/clients/prices").then((list) => {
           const p = list.find((x) => x.client === name);
-          if (p) body.querySelector('[data-role="price"]').value = p.price || "";
+          if (p) {
+            body.querySelector('[data-role="price"]').value = p.price || "";
+            body.querySelector('[data-role="combo"]').value = p.combo_price || "";
+          }
         }).catch(() => {});
         body.querySelector('[data-role="price-save"]').addEventListener("click", async (ev) => {
           const price = parseFloat(body.querySelector('[data-role="price"]').value);
           if (!(price > 0)) return toast(t("price_required"), "error");
+          const combo_price = parseFloat(body.querySelector('[data-role="combo"]').value) || 0;   // пусто — комбо нет
           const btn = ev.currentTarget;   // после await currentTarget уже null — сохраняем заранее
           btn.disabled = true;
-          try { await api("/api/clients/price", { method: "PUT", json: { client: name, price } }); toast(t("saved")); }
+          try { await api("/api/clients/price", { method: "PUT", json: { client: name, price, combo_price } }); toast(t("saved")); }
           catch (e) { App.showError(e); } finally { btn.disabled = false; }
         });
         body.querySelectorAll("[data-ct]").forEach((b) => b.addEventListener("click", () => {
