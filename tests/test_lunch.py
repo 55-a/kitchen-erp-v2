@@ -301,3 +301,42 @@ async def test_company_without_history_is_shown(api, db, monkeypatch):
     await api.post("/api/cook/day/cooked", json={"portions": 10}, headers=h)
     r = await api.post("/api/cook/day/delivered", json={"items": [{"client": "Novagreen", "portions": 7}]}, headers=h)
     assert r.status_code == 200, r.text
+
+
+async def test_fresh_start_cook_records_dec_1(api, db, monkeypatch):
+    """Как после чистого старта: старых обедов нет, только долги на 30.11 (0 порций).
+    3 декабря повар записывает обед за 1 декабря — от начала до конца."""
+    from sqlalchemy import delete as sa_delete
+    dec1, dec3 = dt.date(2026, 12, 1), dt.date(2026, 12, 3)
+    async with db() as s:
+        await s.execute(sa_delete(ClientDelivery))
+        for name, debt in (("NO NAMELA", 9050000), ("FOYDALI FOOD GROUP", 195000)):
+            s.add(ClientDelivery(client_name=name, dish_name="Долг на 01.12.2026 (по счёту)", portions=0,
+                                 amount=Decimal(debt), cost=0, date=dt.date(2026, 11, 30)))
+        await s.commit()
+    set_now(monkeypatch, dec3, 9)
+    ids = await recipe_ids(db)
+    h = auth_headers(COOK_ID)
+    q = {"date": dec1.isoformat()}
+
+    day = (await api.get("/api/cook/day", params=q, headers=h)).json()
+    assert day["step"] == "dishes" and day["recorded_before"] == 0
+    assert {p["client"]: (p["portions"], p["recorded"]) for p in day["people"]} == {
+        "FOYDALI FOOD GROUP": (0, False), "NO NAMELA": (0, False)}
+    assert (await api.put("/api/cook/day/dishes", params=q, json={"recipe_ids": [ids["Плов"]]}, headers=h)).status_code == 200
+    assert (await api.post("/api/cook/day/cooked", params=q, json={"portions": 25}, headers=h)).status_code == 200
+    items = [{"client": "NO NAMELA", "portions": 18}, {"client": "FOYDALI FOOD GROUP", "portions": 5}]
+    r = await api.post("/api/cook/day/delivered", params=q, json={"items": items}, headers=h)
+    assert r.status_code == 200, r.text
+    day = (await api.post("/api/cook/day/leftover", params=q, json={"portions": 2}, headers=h)).json()
+    assert day["step"] == "done"
+
+    month = (await api.get("/api/cook/month", params={"month": "2026-12"}, headers=h)).json()
+    assert month["days"].get(dec1.isoformat()) == "done"
+    async with db() as s:
+        rows = (await s.execute(select(ClientDelivery.client_name, ClientDelivery.portions, ClientDelivery.amount)
+                                .where(ClientDelivery.date == dec1).order_by(ClientDelivery.client_name))).all()
+    assert rows == [("FOYDALI FOOD GROUP", 5, Decimal("150000.00")), ("NO NAMELA", 18, Decimal("540000.00"))]
+    # После этого снова видно «примерно» по реальным обедам декабря
+    day2 = (await api.get("/api/cook/day", params={"date": "2026-12-02"}, headers=h)).json()
+    assert {p["client"]: p["portions"] for p in day2["people"]} == {"FOYDALI FOOD GROUP": 5, "NO NAMELA": 18}
