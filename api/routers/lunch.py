@@ -201,9 +201,9 @@ async def day_state(session: AsyncSession, today: dt.date | None = None) -> dict
         elif c.name in orders:
             people.append({"client": c.name, "portions": orders[c.name], "ordered": True, "recorded": False})
         else:
-            usual = await usual_portions(session, c.name)
-            if usual:
-                people.append({"client": c.name, "portions": usual, "ordered": False, "recorded": False})
+            # Нет истории (например, после чистого старта) — компанию всё равно показываем, повар впишет сам
+            people.append({"client": c.name, "portions": await usual_portions(session, c.name),
+                           "ordered": False, "recorded": False})
     total = sum(p["portions"] for p in people if not p["recorded"])   # записанные раньше уже посчитаны
     to_cook = math.ceil(total * (100 + settings.lunch_buffer_pct) / 100) if total else 0
 

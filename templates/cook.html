@@ -396,8 +396,8 @@
       $("to-cook-top").textContent = day.to_cook ? fmtQty(day.to_cook) : "—";
       const people = day.people.map((p) => `
         <div class="lh-row"><span>${esc(p.client)}</span>
-          <span><b>${fmtQty(p.portions)}</b> ${esc(t("people_short"))}
-          <span class="badge ${p.recorded || p.ordered ? "ok" : ""}">${esc(t(p.recorded ? "by_recorded" : p.ordered ? "by_order" : "by_usual"))}</span></span></div>`).join("");
+          <span><b>${p.portions ? fmtQty(p.portions) : "—"}</b> ${esc(t("people_short"))}
+          <span class="badge ${p.recorded || p.ordered ? "ok" : ""}">${esc(t(p.recorded ? "by_recorded" : p.ordered ? "by_order" : p.portions ? "by_usual" : "by_none"))}</span></span></div>`).join("");
       $("lunch-head").innerHTML = `
         <div class="card-head" style="margin:0 0 6px"><h2>👥 ${esc(t("lunch_people"))}</h2></div>
         ${people || `<p class="small muted">${esc(t("no_people"))}</p>`}
@@ -438,7 +438,8 @@
           ? `<div class="deliver-row locked"><div class="grow"><b>${esc(p.client)}</b>
               <div class="small">✅ ${esc(t("by_recorded"))}: <b>${fmtQty(p.portions)}</b> ${esc(t("people_short"))}</div></div></div>`
           : `<div class="deliver-row"><div class="grow"><b>${esc(p.client)}</b>
-            <div class="small muted">${esc(t(p.ordered ? "by_order" : "by_usual"))}: ${fmtQty(p.portions)}</div></div>
+            <div class="small muted">${p.portions || p.ordered
+              ? `${esc(t(p.ordered ? "by_order" : "by_usual"))}: ${fmtQty(p.portions)}` : esc(t("by_none_hint"))}</div></div>
             ${stepper("c" + i, Math.min(p.portions, day.remaining))}</div>`).join("");
         return `<p class="small muted">${esc(t("step_deliver_hint"))}</p>${rows}
           <div class="total-line">${esc(t("total"))}: <b data-role="dtotal">—</b> / ${fmtQty(day.cooked)}</div>

@@ -284,3 +284,20 @@ async def test_one_company_from_excel_other_can_be_added(api, db, monkeypatch):
     async with db() as s:
         rows = (await s.execute(select(ClientDelivery).where(ClientDelivery.date == day9))).scalars().all()
     assert sorted((d.client_name, d.portions) for d in rows) == [("FOYDALI FOOD GROUP", 3), ("NO NAMELA", 15)]
+
+
+async def test_company_without_history_is_shown(api, db, monkeypatch):
+    """Чистый старт: у компании нет прошлых обедов — повар всё равно её видит и может записать."""
+    set_now(monkeypatch, MON, 9)
+    async with db() as s:
+        s.add(Client(name="Novagreen", price_per_portion=Decimal("33000")))
+        await s.commit()
+    ids = await recipe_ids(db)
+    h = auth_headers(COOK_ID)
+    day = (await api.get("/api/cook/day", headers=h)).json()
+    people = {p["client"]: p["portions"] for p in day["people"]}
+    assert people["Novagreen"] == 0
+    await api.put("/api/cook/day/dishes", json={"recipe_ids": [ids["Плов"]]}, headers=h)
+    await api.post("/api/cook/day/cooked", json={"portions": 10}, headers=h)
+    r = await api.post("/api/cook/day/delivered", json={"items": [{"client": "Novagreen", "portions": 7}]}, headers=h)
+    assert r.status_code == 200, r.text
